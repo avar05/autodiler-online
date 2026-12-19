@@ -8,13 +8,14 @@
 :root { --accent: #3b82f6; --bg: #f8fafc; --sidebar: #1e293b; --text: #0f172a; --muted: #64748b; --border: #e2e8f0; }
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); height: 100vh; overflow: hidden; }
-#login-screen { display: flex; align-items: center; justify-content: center; height: 100vh; background: #1e293b; }
-.login-box { background: white; padding: 40px 32px; border-radius: 12px; width: 90%; max-width: 400px; text-align: center; }
-.login-box h1 { font-size: 24px; margin-bottom: 8px; color: var(--accent); }
-.login-box p { color: var(--muted); margin-bottom: 28px; }
-.login-box input { width: 100%; padding: 14px; border: 1px solid var(--border); border-radius: 8px; font-size: 16px; margin-bottom: 16px; }
-.login-box button { width: 100%; padding: 14px; background: var(--accent); color: white; border: none; border-radius: 8px; font-size: 16px; font-weight: 600; }
-.login-error { color: #ef4444; font-size: 14px; margin-top: 12px; display: none; }
+#auth-screen { display: flex; align-items: center; justify-content: center; height: 100vh; background: #1e293b; }
+.auth-box { background: white; padding: 40px 32px; border-radius: 12px; width: 90%; max-width: 400px; text-align: center; }
+.auth-box h1 { font-size: 24px; margin-bottom: 8px; color: var(--accent); }
+.auth-box p { color: var(--muted); margin-bottom: 20px; }
+.auth-box input { width: 100%; padding: 14px; border: 1px solid var(--border); border-radius: 8px; font-size: 16px; margin-bottom: 12px; }
+.auth-box button { width: 100%; padding: 14px; background: var(--accent); color: white; border: none; border-radius: 8px; font-size: 16px; font-weight: 600; margin-bottom: 8px; }
+.auth-box .link { color: var(--accent); cursor: pointer; font-size: 14px; margin-top: 12px; }
+.auth-error { color: #ef4444; font-size: 14px; margin-top: 8px; display: none; }
 .app { display: none; height: 100vh; }
 .sidebar { position: fixed; left: 0; top: 0; bottom: 0; width: 240px; background: var(--sidebar); color: #e2e8f0; overflow-y: auto; z-index: 50; }
 .logo { padding: 20px; font-size: 18px; font-weight: 700; border-bottom: 1px solid #334155; }
@@ -42,13 +43,25 @@ th { background: #f8fafc; font-weight: 600; color: var(--muted); font-size: 12px
 </style>
 </head>
 <body>
-<div id="login-screen">
-  <div class="login-box">
+<div id="auth-screen">
+  <div class="auth-box" id="login-form">
     <h1>АвтоДилер Онлайн</h1>
     <p>Вход в программу</p>
-    <input type="password" id="password" placeholder="Пароль">
-    <button onclick="login()">Войти</button>
-    <div class="login-error" id="error">Неверный пароль</div>
+    <input type="text" id="login-user" placeholder="Логин">
+    <input type="password" id="login-pass" placeholder="Пароль">
+    <button onclick="doLogin()">Войти</button>
+    <div class="auth-error" id="login-error">Неверный логин или пароль</div>
+    <div class="link" onclick="showRegister()">Нет аккаунта? Зарегистрироваться</div>
+  </div>
+  <div class="auth-box" id="register-form" style="display:none;">
+    <h1>Регистрация</h1>
+    <p>Создание аккаунта</p>
+    <input type="text" id="reg-user" placeholder="Логин">
+    <input type="password" id="reg-pass" placeholder="Пароль">
+    <input type="password" id="reg-pass2" placeholder="Повторите пароль">
+    <button onclick="doRegister()">Зарегистрироваться</button>
+    <div class="auth-error" id="reg-error">Ошибка</div>
+    <div class="link" onclick="showLogin()">Уже есть аккаунт? Войти</div>
   </div>
 </div>
 
@@ -57,7 +70,6 @@ th { background: #f8fafc; font-weight: 600; color: var(--muted); font-size: 12px
     <div class="logo">АвтоДилер Онлайн</div>
     <div class="nav-item active" data-page="home">Главная</div>
     <div class="nav-item" data-page="zapis">Запись</div>
-    <div class="nav-item" data-page="service">Сервис</div>
     <div class="nav-item" data-page="orders">Заказ-наряды</div>
     <div class="nav-item" data-page="diag">Диагностические листы</div>
     <div class="nav-item" data-page="crm">CRM</div>
@@ -69,7 +81,7 @@ th { background: #f8fafc; font-weight: 600; color: var(--muted); font-size: 12px
   </aside>
   <div class="main">
     <header class="topbar">
-      <div>АвтоДилер Онлайн</div>
+      <div>АвтоДилер Онлайн <span id="current-user" style="font-size:13px;color:#64748b;margin-left:12px;"></span></div>
       <button onclick="logout()" style="background:none;border:none;color:#64748b;cursor:pointer;">Выйти</button>
     </header>
     <div class="content">
@@ -127,25 +139,60 @@ th { background: #f8fafc; font-weight: 600; color: var(--muted); font-size: 12px
 </div>
 
 <script>
-const PASSWORD = "autodealer";
-function login() {
-  if (document.getElementById("password").value === PASSWORD) {
-    document.getElementById("login-screen").style.display = "none";
+function getUsers() {
+  return JSON.parse(localStorage.getItem("ad_users") || "{}");
+}
+function saveUsers(users) {
+  localStorage.setItem("ad_users", JSON.stringify(users));
+}
+function showLogin() {
+  document.getElementById("login-form").style.display = "block";
+  document.getElementById("register-form").style.display = "none";
+  document.getElementById("login-error").style.display = "none";
+}
+function showRegister() {
+  document.getElementById("login-form").style.display = "none";
+  document.getElementById("register-form").style.display = "block";
+  document.getElementById("reg-error").style.display = "none";
+}
+function doRegister() {
+  const user = document.getElementById("reg-user").value.trim();
+  const pass = document.getElementById("reg-pass").value;
+  const pass2 = document.getElementById("reg-pass2").value;
+  const err = document.getElementById("reg-error");
+  if (!user || !pass) { err.textContent = "Заполните логин и пароль"; err.style.display = "block"; return; }
+  if (pass !== pass2) { err.textContent = "Пароли не совпадают"; err.style.display = "block"; return; }
+  const users = getUsers();
+  if (users[user]) { err.textContent = "Пользователь уже существует"; err.style.display = "block"; return; }
+  users[user] = pass;
+  saveUsers(users);
+  showLogin();
+  document.getElementById("login-user").value = user;
+}
+function doLogin() {
+  const user = document.getElementById("login-user").value.trim();
+  const pass = document.getElementById("login-pass").value;
+  const users = getUsers();
+  if (users[user] && users[user] === pass) {
+    localStorage.setItem("ad_current", user);
+    document.getElementById("auth-screen").style.display = "none";
     document.getElementById("app").style.display = "block";
-    localStorage.setItem("ad_logged", "1");
+    document.getElementById("current-user").textContent = "("+user+")";
   } else {
-    document.getElementById("error").style.display = "block";
+    document.getElementById("login-error").style.display = "block";
   }
 }
 function logout() {
-  localStorage.removeItem("ad_logged");
+  localStorage.removeItem("ad_current");
   location.reload();
 }
-if (localStorage.getItem("ad_logged") === "1") {
-  document.getElementById("login-screen").style.display = "none";
+const current = localStorage.getItem("ad_current");
+if (current) {
+  document.getElementById("auth-screen").style.display = "none";
   document.getElementById("app").style.display = "block";
+  document.getElementById("current-user").textContent = "("+current+")";
 }
-document.getElementById("password").addEventListener("keypress", e => { if (e.key === "Enter") login(); });
+document.getElementById("login-pass").addEventListener("keypress", e => { if (e.key === "Enter") doLogin(); });
 
 document.querySelectorAll(".nav-item").forEach(item => {
   item.addEventListener("click", function() {
