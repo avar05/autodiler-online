@@ -22,7 +22,7 @@ function printHelp() {
   --include-undated            Импортировать заказ-наряды без дат, включая ЗН-5..ЗН-10
   --help                       Справка
 
-Авторизация: FIREBASE_SERVICE_ACCOUNT_JSON или --service-account.
+Авторизация: GOOGLE_APPLICATION_CREDENTIALS, FIREBASE_SERVICE_ACCOUNT_JSON или --service-account.
 Ожидаемые файлы:
   Клиенты от 2026-12-20.xlsx
   Номенклатура от 2026-12-20.xlsx
@@ -68,12 +68,25 @@ function readSheetRows(filePath) {
   const workbook = XLSX.readFile(filePath, { cellDates: true });
   const sheetName = workbook.SheetNames[0];
   const sheet = workbook.Sheets[sheetName];
-  return XLSX.utils.sheet_to_json(sheet, { defval: "", raw: false });
+  const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", raw: false });
+  let headerRow = 0;
+  if (matrix.length > 1) {
+    const row0NonEmpty = (matrix[0] || []).filter((v) => String(v || "").trim() !== "").length;
+    const row1NonEmpty = (matrix[1] || []).filter((v) => String(v || "").trim() !== "").length;
+    if (row0NonEmpty <= 2 && row1NonEmpty >= 4) {
+      headerRow = 1;
+    }
+  }
+  return XLSX.utils.sheet_to_json(sheet, { defval: "", raw: false, range: headerRow });
 }
 
 function loadServiceAccount(args) {
   if (args.serviceAccount) {
     return JSON.parse(fs.readFileSync(args.serviceAccount, "utf8"));
+  }
+  const gacPath = String(process.env.GOOGLE_APPLICATION_CREDENTIALS || "").trim();
+  if (gacPath && fs.existsSync(gacPath)) {
+    return JSON.parse(fs.readFileSync(gacPath, "utf8"));
   }
   const raw = String(process.env.FIREBASE_SERVICE_ACCOUNT_JSON || "").trim();
   if (!raw) return null;
@@ -171,7 +184,7 @@ async function main() {
 
   const serviceAccount = loadServiceAccount(args);
   if (!serviceAccount) {
-    throw new Error("Нужен FIREBASE_SERVICE_ACCOUNT_JSON или --service-account <path>.");
+    throw new Error("Нужен GOOGLE_APPLICATION_CREDENTIALS, FIREBASE_SERVICE_ACCOUNT_JSON или --service-account <path>.");
   }
   if (serviceAccount.private_key) {
     serviceAccount.private_key = String(serviceAccount.private_key).replace(/\\n/g, "\n");
@@ -215,4 +228,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseArgs, loadExport, findFile };
+module.exports = { parseArgs, loadExport, findFile, readSheetRows };
