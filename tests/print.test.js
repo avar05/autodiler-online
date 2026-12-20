@@ -9,6 +9,8 @@ globalThis.window = { AmoCalc: calc };
 
 const {
   buildPrintHtml,
+  buildBillHtml,
+  buildInvoiceHtml,
   buildBarcodeDigits,
   buildBarcodeSvg,
   formatDocAmount,
@@ -163,4 +165,63 @@ test("Helpers: barcode, amount formatting, enterprise normalization, accepted da
   const ent = resolveEnterprise({ enterprise: "Вторая организация" }, { enterprises: SAMPLE_ENTERPRISES });
   assert.equal(ent.name, "Вторая организация");
   assert.equal(ent.inn, "");
+});
+
+test("Internal expenses NEVER leak into any client printout, bill, invoice, or UPD XML", () => {
+  const secretExpense = {
+    id: "exp_secret_1",
+    date: "2026-12-20",
+    title: "СЕКРЕТНАЯ ЗАПЧАСТЬ",
+    category: "Запчасти",
+    amount: 15000,
+    buyer: "Мастер Секретный",
+    note: "Куплено в Автодоке тайно"
+  };
+  const baseOrder = makeSampleOrder({ status: "Выполнен" });
+  const orderWithExpenses = makeSampleOrder({ status: "Выполнен", expenses: [secretExpense] });
+  const extras = {
+    enterprises: SAMPLE_ENTERPRISES,
+    client: { name: "Петров Пётр Петрович", phone: "+7 (900) 111-22-33", address: "Москва" },
+    payments: [{ amount: 170000, type: "income", kind: "pko" }]
+  };
+
+  const printKinds = [
+    "workorder",
+    "act",
+    "warranty",
+    "receipt",
+    "inspection",
+    "inspection_photos",
+    "repair_task",
+    "upd",
+    "recommendations",
+    "group"
+  ];
+
+  for (const kind of printKinds) {
+    const cleanHtml = buildPrintHtml(kind, baseOrder, extras);
+    const expHtml = buildPrintHtml(kind, orderWithExpenses, extras);
+    assert.equal(expHtml, cleanHtml, "Print kind '" + kind + "' must be identical with or without internal expenses");
+    assert.ok(!expHtml.includes("СЕКРЕТНАЯ ЗАПЧАСТЬ"), "Leaked expense title in " + kind);
+    assert.ok(!expHtml.includes("Автодоке тайно"), "Leaked expense note in " + kind);
+    assert.ok(!expHtml.includes("Мастер Секретный"), "Leaked expense buyer in " + kind);
+    assert.ok(!expHtml.includes("15000") && !expHtml.includes("15 000") && !expHtml.includes("15\u00A0000"), "Leaked expense amount in " + kind);
+  }
+
+  const ent = resolveEnterprise(orderWithExpenses, extras);
+  const billClean = buildBillHtml(baseOrder, ent);
+  const billExp = buildBillHtml(orderWithExpenses, ent);
+  assert.equal(billExp, billClean);
+  assert.ok(!billExp.includes("СЕКРЕТНАЯ ЗАПЧАСТЬ"));
+
+  const invClean = buildInvoiceHtml(baseOrder, ent);
+  const invExp = buildInvoiceHtml(orderWithExpenses, ent);
+  assert.equal(invExp, invClean);
+  assert.ok(!invExp.includes("СЕКРЕТНАЯ ЗАПЧАСТЬ"));
+
+  const updXmlClean = calc.buildUpdXml(baseOrder, ent, extras.client);
+  const updXmlExp = calc.buildUpdXml(orderWithExpenses, ent, extras.client);
+  assert.equal(updXmlExp, updXmlClean);
+  assert.ok(!updXmlExp.includes("СЕКРЕТНАЯ ЗАПЧАСТЬ"));
+  assert.ok(!updXmlExp.includes("15000"));
 });

@@ -1,5 +1,5 @@
-import { escapeHtml, formatDate, formatMoney, carLabel } from "./ui.js?v=20261221-0010";
-import { DEFAULT_WARRANTY_TEXT } from "./defaults.js?v=20261221-0010";
+import { escapeHtml, formatDate, formatMoney, carLabel } from "./ui.js?v=20261221-0035";
+import { DEFAULT_WARRANTY_TEXT } from "./defaults.js?v=20261221-0035";
 
 const PRELIMINARY_STATUSES = new Set(["Черновик", "Новый", "Калькуляция"]);
 

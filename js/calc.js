@@ -21,6 +21,7 @@
   ];
 
   const WARRANTY_MILEAGE_PRESETS = [0, 1000, 5000, 10000, 20000, 30000, 50000];
+  const EXPENSE_CATEGORIES = ["Запчасти", "Расходники", "Подряд / Токарка", "Доставка / Эвакуатор", "Прочее"];
 
   function num(value) {
     if (value == null || value === "") return 0;
@@ -70,9 +71,17 @@
     }, 0));
   }
 
+  function expensesTotal(expenses) {
+    return money((expenses || []).reduce((sum, item) => {
+      if (!item) return sum;
+      return sum + num(item.amount);
+    }, 0));
+  }
+
   function orderTotals(order, payments) {
     const works = (order && order.works) || [];
     const parts = (order && order.parts) || [];
+    const expenses = (order && order.expenses) || [];
     const worksSum = sumLines(works);
     const partsSum = sumLines(parts);
     const discountWorks = sumDiscount(works);
@@ -80,13 +89,15 @@
     const total = money(worksSum + partsSum);
     const paidFromDocs = money((payments || []).reduce((sum, payment) => {
       if (!payment) return sum;
+      if (payment.internalExpense || payment.category === "Расход по ЗН") return sum;
       if (payment.type === "expense" || payment.kind === "rko") return sum - num(payment.amount);
       return sum + num(payment.amount);
     }, 0));
     const paid = payments ? paidFromDocs : money(order && order.paid);
     const balance = money(total - paid);
     const cost = partsCost(parts);
-    const profit = money(total - cost);
+    const expensesSum = expensesTotal(expenses);
+    const profit = money(total - cost - expensesSum);
     return {
       worksSum,
       partsSum,
@@ -97,6 +108,7 @@
       paid,
       balance,
       cost,
+      expensesTotal: expensesSum,
       profit,
       hasDebt: balance > 0.009
     };
@@ -458,6 +470,7 @@
     WARRANTY_SOON_DAYS,
     WARRANTY_PRESETS,
     WARRANTY_MILEAGE_PRESETS,
+    EXPENSE_CATEGORIES,
     num,
     money,
     lineTotal,
@@ -465,6 +478,7 @@
     sumLines,
     sumDiscount,
     partsCost,
+    expensesTotal,
     orderTotals,
     parseDate,
     toIsoDate,

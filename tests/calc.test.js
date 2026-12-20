@@ -141,3 +141,39 @@ describe("Russian amount in words and UPD XML export", () => {
     assert.ok(xml.includes('СтТовУчНалВсего="51000.00"'));
   });
 });
+
+describe("internal master expenses", () => {
+  it("computes expensesTotal and subtracts it from profit without changing client total/balance", () => {
+    const order = {
+      works: [{ qty: 1, price: 20000, discount: 0 }],
+      parts: [{ qty: 2, price: 5000, discount: 0, purchasePrice: 3000, kind: "stock" }],
+      expenses: [
+        { id: "e1", date: "2026-12-20", title: "Сальник первичного вала", category: "Запчасти", amount: 2500.5, buyer: "Иван", note: "Автодок" },
+        { id: "e2", date: "2026-12-20", title: "Доставка АКПП", category: "Доставка / Эвакуатор", amount: 1499.5, buyer: "Олег", note: "" }
+      ]
+    };
+    const payments = [
+      { amount: 15000, type: "income", kind: "pko" },
+      { amount: 2500.5, type: "expense", kind: "rko", category: "Расход по ЗН", internalExpense: true }
+    ];
+    const totals = calc.orderTotals(order, payments);
+    assert.equal(totals.worksSum, 20000);
+    assert.equal(totals.partsSum, 10000);
+    assert.equal(totals.total, 30000);
+    assert.equal(totals.cost, 6000);
+    assert.equal(totals.expensesTotal, 4000);
+    // Client paid/balance MUST NOT be affected by internalExpense РКО
+    assert.equal(totals.paid, 15000);
+    assert.equal(totals.balance, 15000);
+    // Net profit = total (30000) - partsCost (6000) - expensesTotal (4000) = 20000
+    assert.equal(totals.profit, 20000);
+  });
+
+  it("stays backward compatible when order.expenses is missing or empty", () => {
+    const totals = calc.orderTotals({ works: [{ qty: 1, price: 5000, discount: 0 }], parts: [] });
+    assert.equal(totals.expensesTotal, 0);
+    assert.equal(totals.profit, 5000);
+    assert.equal(calc.expensesTotal(null), 0);
+    assert.ok(Array.isArray(calc.EXPENSE_CATEGORIES) && calc.EXPENSE_CATEGORIES.includes("Запчасти"));
+  });
+});

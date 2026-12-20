@@ -1,17 +1,17 @@
-import { COLLECTIONS, DEFAULT_POSTS, DEFAULT_WARRANTY_TEXT, DEFAULT_WARRANTY_TEMPLATES } from "./defaults.js?v=20261221-0010";
+import { COLLECTIONS, DEFAULT_POSTS, DEFAULT_WARRANTY_TEXT, DEFAULT_WARRANTY_TEMPLATES } from "./defaults.js?v=20261221-0035";
 import {
   initDb, stopDb, listenCollection, listenDoc, saveDoc, removeDoc, ensureSeedData, newId
-} from "./db.js?v=20261221-0010";
+} from "./db.js?v=20261221-0035";
 import {
   escapeHtml, formatMoney, formatDate, toast, carLabel, matchesQuery, paginate, pagerHtml,
   downloadCsv, downloadExcel, statusClass, openModal, closeModal, field
-} from "./ui.js?v=20261221-0010";
-import { printOrder, buildBillHtml, printBill, buildInvoiceHtml, printInvoice } from "./print.js?v=20261221-0010";
+} from "./ui.js?v=20261221-0035";
+import { printOrder, buildBillHtml, printBill, buildInvoiceHtml, printInvoice } from "./print.js?v=20261221-0035";
 import {
   getMakeOptions, getModelOptions, getTransmissionOptions, getYearOptions, getColorOptions,
   decodeVin, decodeVinOffline, validateVin, normalizeVin
-} from "./car-catalog.js?v=20261221-0010";
-import { attachCombobox, closeCombobox, initComboboxGlobals } from "./combobox.js?v=20261221-0010";
+} from "./car-catalog.js?v=20261221-0035";
+import { attachCombobox, closeCombobox, initComboboxGlobals } from "./combobox.js?v=20261221-0035";
 
 const calc = window.AmoCalc;
 
@@ -174,7 +174,7 @@ function resetState() {
 }
 
 function paymentsFor(orderId) {
-  return state.payments.filter((item) => item.workOrderId === orderId);
+  return state.payments.filter((item) => item.workOrderId === orderId && !item.internalExpense && item.category !== "Расход по ЗН");
 }
 
 function orderById(id) {
@@ -195,6 +195,7 @@ function refreshOrderMoney(order) {
   order.balance = totals.balance;
   order.hasDebt = totals.hasDebt;
   order.discountTotal = totals.discountTotal;
+  order.expensesTotal = totals.expensesTotal;
   order.profit = totals.profit;
   return totals;
 }
@@ -313,6 +314,7 @@ function emptyOrder() {
     responsible: "",
     works: [],
     parts: [],
+    expenses: [],
     warrantyEnabled: enabled,
     warrantyPreset: preset,
     warrantyMileageLimit: mileage,
@@ -531,13 +533,17 @@ function renderOrders() {
 }
 
 function renderTotalsBar(order) {
+  const expTotal = calc.money(order.expensesTotal != null ? order.expensesTotal : calc.expensesTotal(order.expenses));
+  const profitVal = calc.money(order.profit);
+  const profitCls = profitVal >= 0 ? "totals-profit-pos" : "totals-profit-neg";
   return (
     "<span>Работы: " + formatMoney(order.worksSum) + "</span>" +
     "<span>Товары: " + formatMoney(order.partsSum) + "</span>" +
     "<span>Итого: <strong>" + formatMoney(order.total) + "</strong></span>" +
     "<span>Оплачено: " + formatMoney(order.paid) + "</span>" +
     "<span>Баланс: <strong>" + formatMoney(order.balance) + "</strong></span>" +
-    "<span>Прибыль: " + formatMoney(order.profit) + "</span>"
+    '<span class="totals-internal" title="Внутренние расходы сервиса (клиенту не видны)">🔒 Расходы (внутр.): <strong>' + formatMoney(expTotal) + "</strong></span>" +
+    '<span class="' + profitCls + '">Прибыль: <strong>' + formatMoney(profitVal) + "</strong></span>"
   );
 }
 
@@ -548,6 +554,7 @@ function renderOrderEditor(order, animate, standalone) {
     ["works", "Работы (" + (order.works ? order.works.length : 0) + ")"],
     ["parts", "Товары / Запчасти (" + (order.parts ? order.parts.length : 0) + ")"],
     ["payments", "Платежи (" + paymentsFor(order.id).length + ")"],
+    ["expenses", "🔒 Расходы (внутр.) (" + ((order.expenses && order.expenses.length) || 0) + ")", "tab-internal"],
     ["warranty", "Гарантия и договор"],
     ["print", "Печать"]
   ];
@@ -556,7 +563,7 @@ function renderOrderEditor(order, animate, standalone) {
     ? '<a class="btn btn-secondary" href="#order/' + encodeURIComponent(order.id) + '" target="_blank" rel="noopener">↗ В новом окне</a>'
     : "";
   const tabsAndBody =
-    '<div class="tabs">' + tabs.map((tab) => '<button type="button" class="tab ' + (state.orderTab === tab[0] ? "active" : "") + '" data-action="order-tab" data-tab="' + tab[0] + '">' + tab[1] + "</button>").join("") + "</div>" +
+    '<div class="tabs">' + tabs.map((tab) => '<button type="button" class="tab ' + (tab[2] ? tab[2] + " " : "") + (state.orderTab === tab[0] ? "active" : "") + '" data-action="order-tab" data-tab="' + tab[0] + '">' + tab[1] + "</button>").join("") + "</div>" +
     renderOrderTab(order) +
     '<div class="totals" id="order-totals-bar">' + renderTotalsBar(order) + "</div>";
 
@@ -623,6 +630,7 @@ function renderOrderTab(order) {
   if (state.orderTab === "works") return renderWorksTab(order);
   if (state.orderTab === "parts") return renderPartsTab(order);
   if (state.orderTab === "payments") return renderPaymentsTab(order);
+  if (state.orderTab === "expenses") return renderExpensesTab(order);
   if (state.orderTab === "warranty") return renderWarrantyTab(order);
   if (state.orderTab === "print") {
     return '<div class="toolbar">' +
@@ -743,6 +751,55 @@ function renderPaymentsTab(order) {
     "</div>" +
     '<div class="table-container"><table><thead><tr><th>Дата</th><th>Сумма</th><th>Способ</th><th>Комментарий</th></tr></thead><tbody>' +
     (rows.map((item) => "<tr><td>" + formatDate(item.date) + "</td><td>" + formatMoney(item.amount) + "</td><td>" + escapeHtml(item.method || "") + "</td><td>" + escapeHtml(item.comment || "") + "</td></tr>").join("") || "<tr><td colspan='4'>Оплат пока нет</td></tr>") +
+    "</tbody></table></div>"
+  );
+}
+
+function renderExpensesTab(order) {
+  const expenses = Array.isArray(order.expenses) ? order.expenses : [];
+  const totalExp = calc.expensesTotal(expenses);
+  const today = calc.toIsoDate(new Date());
+  const cats = calc.EXPENSE_CATEGORIES || ["Запчасти", "Расходники", "Подряд / Токарка", "Доставка / Эвакуатор", "Прочее"];
+  const catOptions = cats.map((cat) => '<option value="' + escapeHtml(cat) + '">' + escapeHtml(cat) + "</option>").join("");
+  const defaultBuyer = order.responsible || "";
+  const rowsHtml = expenses.map((item) => {
+    const rkoBadge = item.paymentId ? ' <span class="badge-rko" title="Списано из кассы (РКО)">РКО</span>' : "";
+    return (
+      "<tr>" +
+        '<td class="col-nowrap">' + formatDate(item.date) + "</td>" +
+        "<td><div><strong>" + escapeHtml(item.title || "") + "</strong>" + rkoBadge + "</div>" +
+          (item.category ? '<div class="muted">' + escapeHtml(item.category) + "</div>" : "") +
+        "</td>" +
+        "<td>" + escapeHtml(item.buyer || "—") + "</td>" +
+        "<td>" + escapeHtml(item.note || "—") + "</td>" +
+        '<td class="col-num"><strong>' + formatMoney(item.amount) + "</strong></td>" +
+        '<td class="col-actions"><button type="button" class="btn-icon-del" data-action="remove-order-expense" data-id="' + escapeHtml(item.id || "") + '" title="Удалить расход">✕</button></td>' +
+      "</tr>"
+    );
+  }).join("");
+  const totalRowHtml = expenses.length
+    ? '<tr class="expense-total-row"><td colspan="4" style="text-align:right"><strong>Итого внутренних расходов:</strong></td><td class="col-num"><strong>' + formatMoney(totalExp) + "</strong></td><td></td></tr>"
+    : '<tr><td colspan="6" class="muted">Внутренних расходов по этому заказ-наряду пока нет</td></tr>';
+
+  return (
+    '<div class="internal-banner">🔒 Внутренние расходы сервиса по этому авто — клиент их не видит, в заказ-наряд, акт, счёт и другие печатные формы они не попадают.</div>' +
+    '<div class="expense-add-card">' +
+      '<div class="expense-add-grid">' +
+        field("Что купили / расход", '<input type="text" id="exp-title" placeholder="Например: сальник, масло, доставка, токарка" autocomplete="off">') +
+        field("Сумма (₽)", '<input type="number" id="exp-amount" step="any" min="0" placeholder="0">') +
+        field("Категория", '<select id="exp-category">' + catOptions + "</select>") +
+        field("Кто купил / Мастер", '<input type="text" id="exp-buyer" placeholder="Выберите или введите имя" value="' + escapeHtml(defaultBuyer) + '" autocomplete="off">') +
+        field("Дата", '<input type="date" id="exp-date" value="' + escapeHtml(today) + '">') +
+        field("Комментарий", '<input type="text" id="exp-note" placeholder="Где купили / номер чека">') +
+      "</div>" +
+      '<div class="expense-add-footer">' +
+        '<label class="expense-rko-check"><input type="checkbox" id="exp-rko"> Списать из кассы (создать РКО)</label>' +
+        '<button type="button" class="btn" data-action="add-order-expense">+ Добавить расход</button>' +
+      "</div>" +
+    "</div>" +
+    '<div class="table-container"><table><thead><tr><th>Дата</th><th>Расход / Категория</th><th>Кто купил</th><th>Комментарий</th><th class="col-num">Сумма</th><th></th></tr></thead><tbody>' +
+      rowsHtml +
+      totalRowHtml +
     "</tbody></table></div>"
   );
 }
@@ -999,19 +1056,67 @@ function reportOrders() {
   return state.workOrders.filter((order) => calc.inDateRange(order.acceptedAt || order.closedAt, state.filters.reportFrom, state.filters.reportTo) && calc.reportIncludesOrder(order, state.filters.reportDrafts));
 }
 
+function collectPeriodOrderExpenses(orders) {
+  const rows = [];
+  (orders || []).forEach((order) => {
+    const carText = carLabel(order.car) || "—";
+    (order.expenses || []).forEach((exp) => {
+      if (!exp) return;
+      rows.push({
+        date: exp.date || order.acceptedAt || "",
+        orderNumber: order.number || "",
+        car: carText,
+        title: exp.title || "",
+        category: exp.category || "Прочее",
+        buyer: exp.buyer || "",
+        note: exp.note || "",
+        amount: calc.money(exp.amount)
+      });
+    });
+  });
+  rows.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+  return rows;
+}
+
+function renderReportsSummaryKpis(orders) {
+  let revenue = 0;
+  let partsCostSum = 0;
+  let expensesSum = 0;
+  let netProfit = 0;
+  (orders || []).forEach((order) => {
+    const totals = calc.orderTotals(order, paymentsFor(order.id));
+    revenue += totals.total;
+    partsCostSum += totals.cost;
+    expensesSum += totals.expensesTotal;
+    netProfit += totals.profit;
+  });
+  const profitCls = netProfit >= 0 ? "kpi-profit-pos" : "kpi-profit-neg";
+  return (
+    '<div class="report-kpi-grid">' +
+      '<div class="report-kpi"><div class="report-kpi-label">Выручка (ЗН: ' + (orders || []).length + ')</div><div class="report-kpi-val">' + formatMoney(revenue) + "</div></div>" +
+      '<div class="report-kpi"><div class="report-kpi-label">Себестоимость запчастей</div><div class="report-kpi-val">' + formatMoney(partsCostSum) + "</div></div>" +
+      '<div class="report-kpi report-kpi-internal"><div class="report-kpi-label">🔒 Внутренние расходы по ЗН</div><div class="report-kpi-val">' + formatMoney(expensesSum) + "</div></div>" +
+      '<div class="report-kpi"><div class="report-kpi-label">Чистая прибыль</div><div class="report-kpi-val ' + profitCls + '">' + formatMoney(netProfit) + "</div></div>" +
+    "</div>"
+  );
+}
+
 function renderReports() {
   const kinds = [
     ["registry", "Реестр заказ-нарядов"],
+    ["expenses", "🔒 Внутренние расходы по ЗН"],
     ["works", "Выполненные работы"],
     ["goods", "Реализация товаров"],
     ["salary", "Исполнители / зарплата"],
     ["cash", "Движение денежных средств"],
     ["debts", "Задолженности"]
   ];
+  const orders = reportOrders();
   return (
     '<h1 class="page-title">Отчёты</h1>' +
-    '<div class="tabs">' + kinds.map((item) => '<button class="tab ' + (state.reportKind === item[0] ? "active" : "") + '" data-action="report-kind" data-kind="' + item[0] + '">' + item[1] + "</button>").join("") + "</div>" +
+    '<div class="tabs">' + kinds.map((item) => '<button class="tab ' + (item[0] === "expenses" ? "tab-internal " : "") + (state.reportKind === item[0] ? "active" : "") + '" data-action="report-kind" data-kind="' + item[0] + '">' + item[1] + "</button>").join("") + "</div>" +
     '<div class="filters"><input type="date" data-filter="reportFrom" value="' + escapeHtml(state.filters.reportFrom) + '"><input type="date" data-filter="reportTo" value="' + escapeHtml(state.filters.reportTo) + '"><label><input type="checkbox" data-filter="reportDrafts" ' + (state.filters.reportDrafts ? "checked" : "") + "> Черновики + проведённые</label><button class='btn' data-action='export-report' data-format='csv'>CSV</button><button class='btn btn-secondary' data-action='export-report' data-format='excel'>Excel</button></div>" +
+    renderReportsSummaryKpis(orders) +
     renderReportTable()
   );
 }
@@ -1042,6 +1147,14 @@ function reportData() {
       .map((item) => [formatDate(item.date), item.type === "expense" ? "Расход" : "Приход", item.method || "Касса", item.amount, item.workOrderNumber || "", item.clientName || "", item.comment || ""]);
     return { headers: ["Дата", "Тип", "Способ", "Сумма", "Заказ-наряд", "Клиент", "Комментарий"], rows };
   }
+  if (state.reportKind === "expenses") {
+    const expRows = collectPeriodOrderExpenses(orders);
+    return {
+      headers: ["Дата", "ЗН", "Авто", "Расход", "Категория", "Кто купил", "Комментарий", "Сумма"],
+      rows: expRows.map((item) => [formatDate(item.date), item.orderNumber, item.car, item.title, item.category, item.buyer || "—", item.note || "—", item.amount]),
+      totalAmount: calc.expensesTotal(expRows)
+    };
+  }
   if (state.reportKind === "debts") {
     return {
       headers: ["Заказ-наряд", "Клиент", "Телефон", "Сумма", "Оплачено", "Долг"],
@@ -1049,22 +1162,56 @@ function reportData() {
     };
   }
   return {
-    headers: ["Номер", "Дата", "Клиент", "Статус", "Работы", "Товары", "Скидка", "Прибыль", "Сумма", "Баланс"],
+    headers: ["Номер", "Дата", "Клиент", "Статус", "Работы", "Товары", "Скидка", "Внутр. расходы", "Прибыль", "Сумма", "Баланс"],
     rows: orders.map((order) => {
       const totals = calc.orderTotals(order, paymentsFor(order.id));
-      return [order.number, formatDate(order.acceptedAt), order.clientName, order.status, totals.worksSum, totals.partsSum, totals.discountTotal, totals.profit, totals.total, totals.balance];
+      return [order.number, formatDate(order.acceptedAt), order.clientName, order.status, totals.worksSum, totals.partsSum, totals.discountTotal, totals.expensesTotal, totals.profit, totals.total, totals.balance];
     })
   };
+}
+
+function renderPeriodExpensesBreakdown(orders) {
+  const expRows = collectPeriodOrderExpenses(orders);
+  const totalExp = calc.expensesTotal(expRows);
+  return (
+    '<div class="card report-expenses-card">' +
+      '<div class="toolbar" style="justify-content:space-between;margin-bottom:10px;">' +
+        '<h2 style="margin:0;font-size:16px;">🔒 Внутренние расходы по заказ-нарядам за период</h2>' +
+        '<strong>Итого: ' + formatMoney(totalExp) + "</strong>" +
+      "</div>" +
+      '<div class="table-container"><table><thead><tr><th>Дата</th><th>ЗН</th><th>Авто</th><th>Расход</th><th>Кто купил</th><th class="col-num">Сумма</th></tr></thead><tbody>' +
+      (expRows.length
+        ? expRows.map((item) =>
+            "<tr>" +
+              '<td class="col-nowrap">' + formatDate(item.date) + "</td>" +
+              '<td class="col-nowrap"><strong>' + escapeHtml(item.orderNumber) + "</strong></td>" +
+              "<td>" + escapeHtml(item.car) + "</td>" +
+              "<td>" + escapeHtml(item.title) + (item.category ? ' <span class="muted">(' + escapeHtml(item.category) + ")</span>" : "") + (item.note ? '<div class="muted">' + escapeHtml(item.note) + "</div>" : "") + "</td>" +
+              "<td>" + escapeHtml(item.buyer || "—") + "</td>" +
+              '<td class="col-num"><strong>' + formatMoney(item.amount) + "</strong></td>" +
+            "</tr>"
+          ).join("") +
+          '<tr class="expense-total-row"><td colspan="5" style="text-align:right"><strong>Итого внутренних расходов:</strong></td><td class="col-num"><strong>' + formatMoney(totalExp) + "</strong></td></tr>"
+        : '<tr><td colspan="6" class="muted">Внутренних расходов за выбранный период нет</td></tr>') +
+      "</tbody></table></div>" +
+    "</div>"
+  );
 }
 
 function renderReportTable() {
   const data = reportData();
   const totals = data.rows.length && state.reportKind === "registry"
     ? "<p>Документов: " + data.rows.length + "</p>"
-    : "";
-  return totals + '<div class="table-container"><table><thead><tr>' + data.headers.map((item) => "<th>" + escapeHtml(item) + "</th>").join("") + "</tr></thead><tbody>" +
+    : (data.rows.length && state.reportKind === "expenses"
+      ? "<p>Записей: " + data.rows.length + " · Итого внутренних расходов: <strong>" + formatMoney(data.totalAmount || 0) + "</strong></p>"
+      : "");
+  const mainTable = totals + '<div class="table-container"><table><thead><tr>' + data.headers.map((item) => "<th>" + escapeHtml(item) + "</th>").join("") + "</tr></thead><tbody>" +
     (data.rows.map((row) => "<tr>" + row.map((cell) => "<td>" + escapeHtml(cell) + "</td>").join("") + "</tr>").join("") || "<tr><td colspan='" + data.headers.length + "'>Нет данных</td></tr>") +
     "</tbody></table></div>";
+  if (state.reportKind === "registry") {
+    return mainTable + renderPeriodExpensesBreakdown(reportOrders());
+  }
+  return mainTable;
 }
 
 function visibleUserEmail(user) {
@@ -1456,6 +1603,43 @@ function bindPageComboboxes(root) {
           kind: state.partsTab === "parts" ? "stock" : state.partsTab
         });
         forceRender();
+      }
+    });
+  }
+
+  const expTitle = root.querySelector("#exp-title");
+  if (expTitle) {
+    attachCombobox(expTitle, {
+      getOptions: () => state.partsCatalog.map((part) => ({
+        value: part.name || "",
+        label: part.name || "",
+        sub: [part.originalNumber || part.sku, part.purchasePrice ? "зак. " + formatMoney(part.purchasePrice) : ""].filter(Boolean).join(" · "),
+        data: part
+      })),
+      showAllOnExact: false,
+      emptyText: "",
+      onSelect: (item) => {
+        expTitle.value = item.value || "";
+        const amountEl = root.querySelector("#exp-amount");
+        if (amountEl && !amountEl.value && item.data && calc.num(item.data.purchasePrice) > 0) {
+          amountEl.value = String(calc.num(item.data.purchasePrice));
+        }
+      }
+    });
+  }
+
+  const expBuyer = root.querySelector("#exp-buyer");
+  if (expBuyer) {
+    attachCombobox(expBuyer, {
+      getOptions: () => state.employees.map((emp) => ({
+        value: emp.fullName || "",
+        label: emp.fullName || "",
+        sub: emp.position || ""
+      })),
+      showAllOnExact: true,
+      emptyText: "",
+      onSelect: (item) => {
+        expBuyer.value = item.value || "";
       }
     });
   }
@@ -1962,6 +2146,7 @@ async function duplicateOrder(order, targetStatus) {
   copy.postedAt = "";
   copy.createdAt = new Date().toISOString();
   copy.updatedAt = new Date().toISOString();
+  copy.expenses = [];
   refreshOrderMoney(copy);
   await saveDoc("workOrders", copy.id, copy);
   state.standaloneOrder = false;
@@ -2771,6 +2956,88 @@ function bindRoot() {
           order.parts = order.parts.filter((item) => item !== target);
         }
         forceRender();
+      } else if (action === "add-order-expense") {
+        const order = orderById(state.selectedOrderId);
+        if (!order) return;
+        const titleEl = $("exp-title");
+        const amountEl = $("exp-amount");
+        const catEl = $("exp-category");
+        const buyerEl = $("exp-buyer");
+        const dateEl = $("exp-date");
+        const noteEl = $("exp-note");
+        const rkoEl = $("exp-rko");
+        const title = titleEl ? titleEl.value.trim() : "";
+        const amount = calc.num(amountEl ? amountEl.value : 0);
+        if (!title) {
+          toast("Укажите, что купили или на что расход", "bad");
+          if (titleEl) titleEl.focus();
+          return;
+        }
+        if (!amount || amount <= 0) {
+          toast("Укажите сумму расхода больше 0", "bad");
+          if (amountEl) amountEl.focus();
+          return;
+        }
+        const exp = {
+          id: newId("exp"),
+          date: (dateEl && dateEl.value) || calc.toIsoDate(new Date()),
+          title,
+          category: (catEl && catEl.value) || "Запчасти",
+          amount: calc.money(amount),
+          buyer: buyerEl ? buyerEl.value.trim() : "",
+          note: noteEl ? noteEl.value.trim() : "",
+          paymentId: ""
+        };
+        if (rkoEl && rkoEl.checked) {
+          const payId = newId("pay");
+          const rkoComment = exp.title + (exp.buyer ? " (" + exp.buyer + ")" : "") + (exp.note ? " — " + exp.note : "");
+          await saveDoc("payments", payId, {
+            workOrderId: order.id,
+            workOrderNumber: order.number,
+            clientName: order.clientName || "",
+            date: exp.date,
+            amount: exp.amount,
+            type: "expense",
+            kind: "rko",
+            method: "Касса",
+            category: "Расход по ЗН",
+            internalExpense: true,
+            expenseId: exp.id,
+            comment: rkoComment
+          });
+          exp.paymentId = payId;
+        }
+        order.expenses = Array.isArray(order.expenses) ? order.expenses : [];
+        order.expenses.push(exp);
+        refreshOrderMoney(order);
+        const isDraft = state.draftOrder && state.draftOrder.id === order.id;
+        if (!isDraft) {
+          order.updatedAt = new Date().toISOString();
+          await saveDoc("workOrders", order.id, order);
+        }
+        forceRender();
+        toast(exp.paymentId ? "Расход добавлен и списан из кассы (РКО)" : "Внутренний расход добавлен");
+      } else if (action === "remove-order-expense") {
+        const order = orderById(state.selectedOrderId);
+        if (!order) return;
+        const expId = btn.dataset.id;
+        const list = Array.isArray(order.expenses) ? order.expenses : [];
+        const target = list.find((item) => item && item.id === expId);
+        if (!target) return;
+        let removedRko = false;
+        if (target.paymentId && window.confirm("Удалить также связанный расход из кассы (РКО)?")) {
+          await removeDoc("payments", target.paymentId);
+          removedRko = true;
+        }
+        order.expenses = list.filter((item) => item !== target);
+        refreshOrderMoney(order);
+        const isDraft = state.draftOrder && state.draftOrder.id === order.id;
+        if (!isDraft) {
+          order.updatedAt = new Date().toISOString();
+          await saveDoc("workOrders", order.id, order);
+        }
+        forceRender();
+        toast(removedRko ? "Расход и связанный РКО удалены" : "Расход удалён");
       } else if (action === "add-payment") {
         const order = orderById(state.selectedOrderId);
         if (order) {
