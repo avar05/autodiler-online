@@ -1,17 +1,17 @@
-import { COLLECTIONS, DEFAULT_POSTS, DEFAULT_WARRANTY_TEXT } from "./defaults.js?v=20261220-2315";
+import { COLLECTIONS, DEFAULT_POSTS, DEFAULT_WARRANTY_TEXT } from "./defaults.js?v=20261220-2320";
 import {
   initDb, stopDb, listenCollection, listenDoc, saveDoc, removeDoc, ensureSeedData, newId
-} from "./db.js?v=20261220-2315";
+} from "./db.js?v=20261220-2320";
 import {
   escapeHtml, formatMoney, formatDate, toast, carLabel, matchesQuery, paginate, pagerHtml,
   downloadCsv, downloadExcel, statusClass, openModal, closeModal, field
-} from "./ui.js?v=20261220-2315";
-import { printOrder } from "./print.js?v=20261220-2315";
+} from "./ui.js?v=20261220-2320";
+import { printOrder } from "./print.js?v=20261220-2320";
 import {
   getMakeOptions, getModelOptions, getTransmissionOptions, getYearOptions, getColorOptions,
   decodeVin, decodeVinOffline, validateVin, normalizeVin
-} from "./car-catalog.js?v=20261220-2315";
-import { attachCombobox, closeCombobox, initComboboxGlobals } from "./combobox.js?v=20261220-2315";
+} from "./car-catalog.js?v=20261220-2320";
+import { attachCombobox, closeCombobox, initComboboxGlobals } from "./combobox.js?v=20261220-2320";
 
 const calc = window.AmoCalc;
 
@@ -56,6 +56,8 @@ const state = {
     moneyMonth: calc.monthKey(new Date())
   },
   selectedOrderId: null,
+  standaloneOrder: false,
+  orderDrawerAnimate: false,
   draftOrder: null,
   selectedClientId: null,
   orderTab: "info",
@@ -202,7 +204,11 @@ function renderNav() {
 function setPage(page) {
   closeCombobox();
   state.page = page;
-  state.selectedOrderId = page === "orders" ? state.selectedOrderId : null;
+  if (page !== "orders") {
+    state.selectedOrderId = null;
+    state.standaloneOrder = false;
+    clearOrderHash();
+  }
   state.vinHint = null;
   render();
 }
@@ -237,7 +243,10 @@ function render() {
     reports: renderReports,
     manage: renderManage
   };
+  const scroller = root.closest(".content");
+  const prevScroll = scroller ? scroller.scrollTop : 0;
   root.innerHTML = (pages[state.page] || renderHome)();
+  if (scroller) scroller.scrollTop = prevScroll;
   bindPageComboboxes(root);
 }
 
@@ -304,11 +313,47 @@ function renderClientCarsCell(cars) {
   return '<div class="car-list">' + list.map((c) => renderCarCell(c)).join("") + "</div>";
 }
 
+function orderIdFromHash() {
+  const match = String(window.location.hash || "").match(/^#order\/(.+)$/);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch (_) {
+    return match[1];
+  }
+}
+
+function clearOrderHash() {
+  if (/^#order\//.test(String(window.location.hash || ""))) {
+    try {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    } catch (_) {
+      window.location.hash = "";
+    }
+  }
+}
+
+function applyOrderHash() {
+  const hashId = orderIdFromHash();
+  if (!hashId) return false;
+  const found = orderById(hashId);
+  if (!found) return false;
+  state.page = "orders";
+  state.selectedOrderId = found.id;
+  state.standaloneOrder = true;
+  state.orderDrawerAnimate = false;
+  state.orderTab = "info";
+  state.vinHint = null;
+  return true;
+}
+
 function renderOrders() {
   const selected = state.selectedOrderId ? orderById(state.selectedOrderId) : null;
-  if (selected) {
-    return '<h1 class="page-title">Сервис → Заказ-наряды</h1>' + renderOrderEditor(selected);
+  if (selected && state.standaloneOrder) {
+    return '<h1 class="page-title">Сервис → Заказ-наряды</h1>' + renderOrderEditor(selected, false, true);
   }
+  const animateDrawer = Boolean(selected && state.orderDrawerAnimate);
+  if (state.orderDrawerAnimate) state.orderDrawerAnimate = false;
   const rows = filteredOrders();
   const list =
     '<div class="toolbar">' +
@@ -325,20 +370,24 @@ function renderOrders() {
     '<div class="table-container"><table class="orders-table"><thead><tr><th class="col-nowrap">№</th><th class="col-nowrap">Дата</th><th class="col-client">Клиент</th><th class="col-car">Автомобиль</th><th class="col-nowrap">Статус</th><th class="col-num">Сумма</th><th class="col-num">Оплачено</th><th class="col-num">Долг</th></tr></thead><tbody>' +
     (rows.map((order) => {
       refreshOrderMoney(order);
-      const debtClass = order.balance > 0.009 ? " col-num money-debt" : " col-num";
-      return '<tr class="clickable" data-action="open-order" data-id="' + escapeHtml(order.id) + '">' +
-        '<td class="col-nowrap"><strong>' + escapeHtml(order.number) + "</strong></td>" +
+      const debtClass = order.balance > 0.009 ? "col-num money-debt" : "col-num";
+      const rowClass = selected && selected.id === order.id ? "clickable row-active" : "clickable";
+      const isDraft = state.draftOrder && state.draftOrder.id === order.id;
+      const extLink = isDraft ? "" : '<a class="row-ext-link" href="#order/' + encodeURIComponent(order.id) + '" target="_blank" rel="noopener" title="Открыть в новом окне" data-no-row-open="1">↗</a>';
+      return '<tr class="' + rowClass + '" data-action="open-order" data-id="' + escapeHtml(order.id) + '">' +
+        '<td class="col-nowrap"><strong>' + escapeHtml(order.number) + "</strong>" + extLink + "</td>" +
         '<td class="col-nowrap">' + formatDate(order.acceptedAt) + "</td>" +
         '<td class="col-client"><div>' + escapeHtml(order.clientName || "—") + "</div>" + (order.clientPhone ? "<div class='muted'>" + escapeHtml(order.clientPhone) + "</div>" : "") + "</td>" +
         '<td class="col-car">' + renderCarCell(order.car) + "</td>" +
         '<td class="col-nowrap"><span class="status ' + statusClass(order.status) + '">' + escapeHtml(order.status) + "</span></td>" +
         '<td class="col-num">' + formatMoney(order.total) + "</td>" +
         '<td class="col-num">' + formatMoney(order.paid) + "</td>" +
-        '<td class="' + debtClass.trim() + '">' + formatMoney(order.balance) + "</td>" +
+        '<td class="' + debtClass + '">' + formatMoney(order.balance) + "</td>" +
       "</tr>";
     }).join("") || '<tr><td colspan="8">Заказ-нарядов пока нет</td></tr>') +
     "</tbody></table></div>";
-  return '<h1 class="page-title">Сервис → Заказ-наряды</h1>' + list;
+  const drawer = selected ? renderOrderEditor(selected, animateDrawer, false) : "";
+  return '<h1 class="page-title">Сервис → Заказ-наряды</h1>' + list + drawer;
 }
 
 function renderTotalsBar(order) {
@@ -352,7 +401,7 @@ function renderTotalsBar(order) {
   );
 }
 
-function renderOrderEditor(order) {
+function renderOrderEditor(order, animate, standalone) {
   refreshOrderMoney(order);
   const tabs = [
     ["info", "Инфо"],
@@ -362,23 +411,54 @@ function renderOrderEditor(order) {
     ["warranty", "Гарантия и договор"],
     ["print", "Печать"]
   ];
+  const isDraft = state.draftOrder && state.draftOrder.id === order.id;
+  const openInTabBtn = (!standalone && !isDraft)
+    ? '<a class="btn btn-secondary" href="#order/' + encodeURIComponent(order.id) + '" target="_blank" rel="noopener">↗ В новом окне</a>'
+    : "";
+  const tabsAndBody =
+    '<div class="tabs">' + tabs.map((tab) => '<button type="button" class="tab ' + (state.orderTab === tab[0] ? "active" : "") + '" data-action="order-tab" data-tab="' + tab[0] + '">' + tab[1] + "</button>").join("") + "</div>" +
+    renderOrderTab(order) +
+    '<div class="totals" id="order-totals-bar">' + renderTotalsBar(order) + "</div>";
+
+  if (standalone) {
+    return (
+      '<div class="card order-editor-card">' +
+        '<div class="order-editor-bar">' +
+          '<div class="order-editor-bar-left">' +
+            '<button type="button" class="btn btn-secondary" data-action="close-order">← К списку заказ-нарядов</button>' +
+            '<strong class="order-editor-title">' + escapeHtml(order.number) + "</strong>" +
+            "<span class='status " + statusClass(order.status) + "'>" + escapeHtml(order.status) + "</span>" +
+          "</div>" +
+          '<div class="order-editor-bar-right">' +
+            '<button type="button" class="btn" data-action="save-order">Сохранить</button>' +
+            '<button type="button" class="btn btn-secondary" data-action="close-order">Закрыть</button>' +
+          "</div>" +
+        "</div>" +
+        tabsAndBody +
+      "</div>"
+    );
+  }
+
+  const animCls = animate ? " animate-in" : "";
   return (
-    '<div class="card order-editor-card">' +
-      '<div class="order-editor-bar">' +
+    '<div class="order-drawer-backdrop' + animCls + '" data-action="close-order" aria-hidden="true"></div>' +
+    '<aside class="order-drawer' + animCls + '" role="dialog" aria-modal="true" aria-label="Заказ-наряд ' + escapeHtml(order.number) + '">' +
+      '<div class="order-drawer-head">' +
         '<div class="order-editor-bar-left">' +
-          '<button type="button" class="btn btn-secondary" data-action="close-order">← К списку заказ-нарядов</button>' +
           '<strong class="order-editor-title">' + escapeHtml(order.number) + "</strong>" +
           "<span class='status " + statusClass(order.status) + "'>" + escapeHtml(order.status) + "</span>" +
         "</div>" +
         '<div class="order-editor-bar-right">' +
+          openInTabBtn +
           '<button type="button" class="btn" data-action="save-order">Сохранить</button>' +
           '<button type="button" class="btn btn-secondary" data-action="close-order">Закрыть</button>' +
+          '<button type="button" class="icon-btn order-drawer-close" data-action="close-order" title="Закрыть (Esc)" aria-label="Закрыть">×</button>' +
         "</div>" +
       "</div>" +
-      '<div class="tabs">' + tabs.map((tab) => '<button class="tab ' + (state.orderTab === tab[0] ? "active" : "") + '" data-action="order-tab" data-tab="' + tab[0] + '">' + tab[1] + "</button>").join("") + "</div>" +
-      renderOrderTab(order) +
-      '<div class="totals" id="order-totals-bar">' + renderTotalsBar(order) + "</div>" +
-    "</div>"
+      '<div class="order-drawer-body">' +
+        tabsAndBody +
+      "</div>" +
+    "</aside>"
   );
 }
 
@@ -1277,6 +1357,23 @@ function bindRoot() {
   initComboboxGlobals();
   const root = $("page-root");
 
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (document.querySelector(".cb-dropdown")) return;
+    if (document.querySelector(".modal-root")) return;
+    if (state.page === "orders" && state.selectedOrderId) {
+      state.selectedOrderId = null;
+      state.standaloneOrder = false;
+      state.vinHint = null;
+      clearOrderHash();
+      forceRender();
+    }
+  });
+
+  window.addEventListener("hashchange", () => {
+    if (state.ready && applyOrderHash()) forceRender();
+  });
+
   root.addEventListener("input", (event) => {
     const target = event.target;
     const filter = target.dataset.filter;
@@ -1357,6 +1454,7 @@ function bindRoot() {
   });
 
   root.addEventListener("click", async (event) => {
+    if (event.target.closest("[data-no-row-open]")) return;
     const btn = event.target.closest("[data-action]");
     if (!btn) return;
     const action = btn.dataset.action;
@@ -1364,20 +1462,28 @@ function bindRoot() {
       if (action === "new-order") {
         const order = emptyOrder();
         state.draftOrder = order;
+        state.standaloneOrder = false;
+        state.orderDrawerAnimate = !state.selectedOrderId || state.page !== "orders";
         state.selectedOrderId = order.id;
         state.orderTab = "info";
         state.vinHint = null;
         state.page = "orders";
+        clearOrderHash();
         forceRender();
       } else if (action === "open-order") {
+        state.standaloneOrder = false;
+        state.orderDrawerAnimate = !state.selectedOrderId || state.page !== "orders";
         state.page = "orders";
         state.selectedOrderId = btn.dataset.id;
         state.orderTab = "info";
         state.vinHint = null;
+        clearOrderHash();
         forceRender();
       } else if (action === "close-order") {
         state.selectedOrderId = null;
+        state.standaloneOrder = false;
         state.vinHint = null;
+        clearOrderHash();
         forceRender();
       } else if (action === "order-tab") {
         const order = orderById(state.selectedOrderId);
@@ -1894,6 +2000,7 @@ export async function startShop(user, firestore) {
       pending -= 1;
       if (pending <= 0) {
         state.ready = true;
+        applyOrderHash();
         render();
       }
     };

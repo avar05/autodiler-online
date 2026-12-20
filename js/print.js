@@ -1,4 +1,4 @@
-import { escapeHtml, formatDate, formatMoney, carLabel } from "./ui.js?v=20261220-2315";
+import { escapeHtml, formatDate, formatMoney, carLabel } from "./ui.js?v=20261220-2320";
 
 function safeNum(v) {
   const n = Number(v);
