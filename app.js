@@ -1,0 +1,624 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import {
+  getAuth,
+  onAuthStateChanged,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signOut,
+  RecaptchaVerifier,
+  signInWithPhoneNumber,
+  setPersistence,
+  browserLocalPersistence
+} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+
+const LEGACY_KEYS = ["ad_users", "ad_current"];
+const DATA_PREFIX = "ad_data_";
+
+const ERROR_MESSAGES = {
+  "auth/email-already-in-use": "Этот email уже зарегистрирован. Войдите или восстановите пароль.",
+  "auth/invalid-email": "Некорректный email.",
+  "auth/weak-password": "Пароль слишком простой. Используйте не меньше 6 символов.",
+  "auth/missing-password": "Введите пароль.",
+  "auth/user-not-found": "Пользователь с таким email не найден.",
+  "auth/wrong-password": "Неверный пароль.",
+  "auth/invalid-credential": "Неверный email или пароль.",
+  "auth/invalid-login-credentials": "Неверный email или пароль.",
+  "auth/user-disabled": "Этот аккаунт отключён.",
+  "auth/too-many-requests": "Слишком много попыток. Подождите немного и попробуйте снова.",
+  "auth/network-request-failed": "Нет соединения с сервером. Проверьте интернет.",
+  "auth/operation-not-allowed": "Этот способ входа выключен в Firebase. Включите Email/Password или Phone в консоли.",
+  "auth/invalid-api-key": "Неверный API-ключ Firebase. Проверьте firebase-config.js.",
+  "auth/api-key-not-valid.-please-pass-a-valid-api-key.": "Неверный API-ключ Firebase. Проверьте firebase-config.js.",
+  "auth/app-deleted": "Приложение Firebase удалено или конфиг указан неверно.",
+  "auth/unauthorized-domain": "Домен сайта не добавлен в Authorized domains Firebase.",
+  "auth/invalid-phone-number": "Некорректный номер телефона. Укажите номер в формате +7XXXXXXXXXX.",
+  "auth/missing-phone-number": "Введите номер телефона.",
+  "auth/invalid-verification-code": "Неверный код из SMS.",
+  "auth/missing-verification-code": "Введите код из SMS.",
+  "auth/code-expired": "Срок действия кода истёк. Запросите новый код.",
+  "auth/session-expired": "Сессия подтверждения истекла. Запросите код ещё раз.",
+  "auth/captcha-check-failed": "Проверка reCAPTCHA не пройдена. Обновите страницу и попробуйте снова.",
+  "auth/quota-exceeded": "Исчерпана квота SMS. Для проверки используйте тестовый номер Firebase.",
+  "auth/missing-verification-id": "Сначала запросите код из SMS.",
+  "auth/credential-already-in-use": "Этот номер уже привязан к другому аккаунту.",
+  "auth/account-exists-with-different-credential": "Аккаунт с этими данными уже существует. Войдите другим способом.",
+  "auth/requires-recent-login": "Для этого действия войдите заново.",
+  "auth/internal-error": "Внутренняя ошибка Firebase. Попробуйте ещё раз.",
+  "auth/timeout": "Время ожидания истекло. Попробуйте ещё раз."
+};
+
+let auth = null;
+let firebaseReady = false;
+let confirmationResult = null;
+let recaptchaVerifier = null;
+let currentUser = null;
+let resendTimer = null;
+let resendLeft = 0;
+
+function $(id) {
+  return document.getElementById(id);
+}
+
+function isFirebaseConfigured(cfg) {
+  if (!cfg || typeof cfg !== "object") return false;
+  const required = ["apiKey", "authDomain", "projectId", "appId"];
+  return required.every((key) => {
+    const value = String(cfg[key] || "").trim();
+    return value && !/YOUR_|PLACEHOLDER|ВСТАВЬТЕ|ЗАМЕНИТЕ/i.test(value);
+  });
+}
+
+function russianError(error) {
+  if (!error) return "Произошла ошибка. Попробуйте ещё раз.";
+  const code = error.code || "";
+  if (ERROR_MESSAGES[code]) return ERROR_MESSAGES[code];
+  if (code.includes("api-key") || String(error.message || "").includes("api-key-not-valid")) {
+    return "Неверный API-ключ Firebase. Проверьте firebase-config.js.";
+  }
+  if (String(error.message || "").includes("reCAPTCHA")) {
+    return "Не удалось пройти проверку reCAPTCHA. Обновите страницу.";
+  }
+  return "Не удалось выполнить действие. Проверьте данные и настройки Firebase.";
+}
+
+function showMessage(id, text, kind) {
+  const el = $(id);
+  if (!el) return;
+  el.textContent = text || "";
+  el.style.display = text ? "block" : "none";
+  el.classList.toggle("auth-ok", kind === "ok");
+  el.classList.toggle("auth-error", kind !== "ok");
+}
+
+function hideAuthForms() {
+  ["login-form", "register-form", "reset-form", "verify-form", "phone-form", "phone-code-form"].forEach((id) => {
+    const el = $(id);
+    if (el) el.style.display = "none";
+  });
+}
+
+function showAuthScreen() {
+  $("auth-screen").style.display = "flex";
+  $("app").style.display = "none";
+}
+
+function showAppScreen() {
+  $("auth-screen").style.display = "none";
+  $("app").style.display = window.matchMedia("(max-width: 768px)").matches ? "flex" : "block";
+}
+
+function setBusy(button, busy, idleText) {
+  if (!button) return;
+  button.disabled = busy;
+  if (busy) {
+    button.dataset.idleText = button.textContent;
+    button.textContent = "Подождите…";
+  } else {
+    button.textContent = idleText || button.dataset.idleText || button.textContent;
+  }
+}
+
+function clearLegacyAuth() {
+  LEGACY_KEYS.forEach((key) => localStorage.removeItem(key));
+}
+
+function userDataKey(uid) {
+  return DATA_PREFIX + uid;
+}
+
+function loadUserData(uid) {
+  try {
+    return JSON.parse(localStorage.getItem(userDataKey(uid)) || "null") || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function saveUserData(uid, data) {
+  localStorage.setItem(userDataKey(uid), JSON.stringify(data));
+}
+
+function ensureUserData(user) {
+  const existing = loadUserData(user.uid) || {};
+  const next = {
+    uid: user.uid,
+    email: user.email || existing.email || "",
+    phone: user.phoneNumber || existing.phone || "",
+    emailVerified: !!user.emailVerified,
+    createdAt: existing.createdAt || new Date().toISOString(),
+    lastLoginAt: new Date().toISOString(),
+    clients: Array.isArray(existing.clients) ? existing.clients : [],
+    orders: Array.isArray(existing.orders) ? existing.orders : [],
+    warehouse: Array.isArray(existing.warehouse) ? existing.warehouse : []
+  };
+  saveUserData(user.uid, next);
+  return next;
+}
+
+function displayName(user) {
+  if (!user) return "";
+  if (user.email) return user.email;
+  if (user.phoneNumber) return user.phoneNumber;
+  return user.uid;
+}
+
+function verificationLabel(user) {
+  if (!user) return "";
+  if (user.phoneNumber && !user.email) return "телефон подтверждён";
+  if (user.emailVerified) return "email подтверждён";
+  if (user.email) return "email не подтверждён";
+  return "";
+}
+
+function enterApp(user) {
+  currentUser = user;
+  const data = ensureUserData(user);
+  showAppScreen();
+  $("current-user").textContent = "(" + displayName(user) + ")";
+  const status = $("verify-status");
+  if (status) {
+    status.textContent = verificationLabel(user);
+    status.className = "verify-status " + (user.email && !user.emailVerified ? "bad" : "ok");
+  }
+  const manage = $("manage-account");
+  if (manage) {
+    manage.innerHTML =
+      "<p><strong>Текущий пользователь</strong></p>" +
+      "<p>UID: " + escapeHtml(user.uid) + "</p>" +
+      "<p>Email: " + escapeHtml(user.email || "—") + "</p>" +
+      "<p>Телефон: " + escapeHtml(user.phoneNumber || "—") + "</p>" +
+      "<p>Статус: " + escapeHtml(verificationLabel(user) || "—") + "</p>" +
+      "<p>Локальные данные изолированы ключом <code>" + escapeHtml(userDataKey(user.uid)) + "</code>.</p>" +
+      "<p>Клиентов в хранилище этого аккаунта: " + data.clients.length +
+      ", заказ-нарядов: " + data.orders.length + ".</p>";
+  }
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function showLogin() {
+  hideAuthForms();
+  $("login-form").style.display = "block";
+  showMessage("login-error", "");
+  showMessage("login-ok", "");
+}
+
+function showRegister() {
+  hideAuthForms();
+  $("register-form").style.display = "block";
+  showMessage("reg-error", "");
+  showMessage("reg-ok", "");
+}
+
+function showReset() {
+  hideAuthForms();
+  $("reset-form").style.display = "block";
+  const email = $("login-email").value.trim();
+  if (email) $("reset-email").value = email;
+  showMessage("reset-error", "");
+  showMessage("reset-ok", "");
+}
+
+async function showPhone() {
+  hideAuthForms();
+  $("phone-form").style.display = "block";
+  showMessage("phone-error", "");
+  showMessage("phone-ok", "");
+  if (firebaseReady) {
+    resetRecaptcha();
+    try {
+      await getRecaptcha().render();
+    } catch (e) {
+      showMessage("phone-error", russianError(e) || "Не удалось показать проверку reCAPTCHA. Обновите страницу.");
+    }
+  }
+}
+
+function showPhoneCode() {
+  hideAuthForms();
+  $("phone-code-form").style.display = "block";
+  showMessage("code-error", "");
+  showMessage("code-ok", "");
+}
+
+function showVerify(user) {
+  hideAuthForms();
+  showAuthScreen();
+  $("verify-form").style.display = "block";
+  $("verify-email").textContent = user.email || "";
+  $("verify-status-text").textContent = user.emailVerified
+    ? "Email подтверждён."
+    : "Email ещё не подтверждён. Откройте письмо и перейдите по ссылке.";
+  showMessage("verify-error", "");
+  showMessage("verify-ok", "");
+}
+
+function requireFirebase() {
+  if (firebaseReady) return true;
+  $("config-notice").style.display = "block";
+  return false;
+}
+
+function normalizeRuPhone(raw) {
+  let digits = String(raw || "").replace(/\D/g, "");
+  if (digits.startsWith("8") && digits.length === 11) digits = "7" + digits.slice(1);
+  if (digits.length === 10) digits = "7" + digits;
+  if (digits.length === 11 && digits.startsWith("7")) return "+" + digits;
+  return null;
+}
+
+function formatPhoneLocal(raw) {
+  let digits = String(raw || "").replace(/\D/g, "");
+  if (digits.startsWith("8") || digits.startsWith("7")) digits = digits.slice(1);
+  digits = digits.slice(0, 10);
+  const parts = [];
+  if (digits.length > 0) parts.push(digits.slice(0, 3));
+  if (digits.length > 3) parts.push(digits.slice(3, 6));
+  if (digits.length > 6) parts.push(digits.slice(6, 8));
+  if (digits.length > 8) parts.push(digits.slice(8, 10));
+  return parts.join(" ");
+}
+
+function startResendCooldown(seconds) {
+  resendLeft = seconds;
+  const btn = $("resend-verify-btn");
+  if (resendTimer) clearInterval(resendTimer);
+  const tick = () => {
+    if (!btn) return;
+    if (resendLeft <= 0) {
+      btn.disabled = false;
+      btn.textContent = "Отправить письмо ещё раз";
+      clearInterval(resendTimer);
+      resendTimer = null;
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = "Повторно через " + resendLeft + " с";
+    resendLeft -= 1;
+  };
+  tick();
+  resendTimer = setInterval(tick, 1000);
+}
+
+function resetRecaptcha() {
+  if (recaptchaVerifier) {
+    try { recaptchaVerifier.clear(); } catch (e) { /* already cleared */ }
+    recaptchaVerifier = null;
+  }
+  const box = $("recaptcha-container");
+  if (box) box.innerHTML = "";
+}
+
+function getRecaptcha() {
+  if (!recaptchaVerifier) {
+    recaptchaVerifier = new RecaptchaVerifier(auth, "recaptcha-container", {
+      size: "normal",
+      callback: function () {},
+      "expired-callback": function () {
+        showMessage("phone-error", "Проверка reCAPTCHA истекла. Пройдите её ещё раз.");
+      }
+    });
+  }
+  return recaptchaVerifier;
+}
+
+async function doRegister() {
+  const email = $("reg-email").value.trim();
+  const pass = $("reg-pass").value;
+  const pass2 = $("reg-pass2").value;
+  const btn = $("reg-btn");
+  showMessage("reg-error", "");
+  showMessage("reg-ok", "");
+  if (!requireFirebase()) {
+    showMessage("reg-error", "Сначала вставьте firebaseConfig в файл firebase-config.js.");
+    return;
+  }
+  if (!email || !pass) {
+    showMessage("reg-error", "Заполните email и пароль.");
+    return;
+  }
+  if (pass.length < 6) {
+    showMessage("reg-error", "Пароль должен содержать не меньше 6 символов.");
+    return;
+  }
+  if (pass !== pass2) {
+    showMessage("reg-error", "Пароли не совпадают.");
+    return;
+  }
+  setBusy(btn, true);
+  try {
+    const cred = await createUserWithEmailAndPassword(auth, email, pass);
+    await sendEmailVerification(cred.user);
+    showVerify(cred.user);
+    showMessage("verify-ok", "Аккаунт создан. Мы отправили письмо для подтверждения email.", "ok");
+    startResendCooldown(60);
+  } catch (error) {
+    showMessage("reg-error", russianError(error));
+  } finally {
+    setBusy(btn, false, "Зарегистрироваться");
+  }
+}
+
+async function doLogin() {
+  const email = $("login-email").value.trim();
+  const pass = $("login-pass").value;
+  const btn = $("login-btn");
+  showMessage("login-error", "");
+  if (!requireFirebase()) {
+    showMessage("login-error", "Сначала вставьте firebaseConfig в файл firebase-config.js.");
+    return;
+  }
+  if (!email || !pass) {
+    showMessage("login-error", "Введите email и пароль.");
+    return;
+  }
+  setBusy(btn, true);
+  try {
+    const cred = await signInWithEmailAndPassword(auth, email, pass);
+    await cred.user.reload();
+    if (!cred.user.emailVerified) {
+      showVerify(cred.user);
+      showMessage("verify-error", "Сначала подтвердите email. Без этого вход в программу закрыт.");
+    }
+  } catch (error) {
+    showMessage("login-error", russianError(error));
+  } finally {
+    setBusy(btn, false, "Войти");
+  }
+}
+
+async function doReset() {
+  const email = $("reset-email").value.trim();
+  const btn = $("reset-btn");
+  showMessage("reset-error", "");
+  showMessage("reset-ok", "");
+  if (!requireFirebase()) {
+    showMessage("reset-error", "Сначала вставьте firebaseConfig в файл firebase-config.js.");
+    return;
+  }
+  if (!email) {
+    showMessage("reset-error", "Введите email, на который регистрировались.");
+    return;
+  }
+  setBusy(btn, true);
+  try {
+    await sendPasswordResetEmail(auth, email);
+    showMessage("reset-ok", "Если аккаунт существует, мы отправили письмо для сброса пароля.", "ok");
+  } catch (error) {
+    showMessage("reset-error", russianError(error));
+  } finally {
+    setBusy(btn, false, "Отправить письмо");
+  }
+}
+
+async function doResendVerification() {
+  const user = auth.currentUser;
+  if (!user) {
+    showLogin();
+    return;
+  }
+  try {
+    await sendEmailVerification(user);
+    showMessage("verify-ok", "Письмо отправлено повторно. Проверьте почту и папку «Спам».", "ok");
+    startResendCooldown(60);
+  } catch (error) {
+    showMessage("verify-error", russianError(error));
+  }
+}
+
+async function doCheckVerification() {
+  const user = auth.currentUser;
+  const btn = $("check-verify-btn");
+  if (!user) {
+    showLogin();
+    return;
+  }
+  setBusy(btn, true);
+  try {
+    await user.reload();
+    if (user.emailVerified) {
+      enterApp(user);
+    } else {
+      $("verify-status-text").textContent = "Email ещё не подтверждён. Откройте письмо и перейдите по ссылке.";
+      showMessage("verify-error", "Подтверждение пока не получено. Если письмо уже открыто, подождите несколько секунд и нажмите ещё раз.");
+    }
+  } catch (error) {
+    showMessage("verify-error", russianError(error));
+  } finally {
+    setBusy(btn, false, "Я подтвердил email");
+  }
+}
+
+async function doSendPhoneCode() {
+  const phone = normalizeRuPhone($("phone-number").value);
+  const btn = $("phone-btn");
+  showMessage("phone-error", "");
+  showMessage("phone-ok", "");
+  if (!phone) {
+    showMessage("phone-error", "Введите российский номер: 10 цифр после +7.");
+    return;
+  }
+  if (!requireFirebase()) {
+    showMessage("phone-error", "Сначала вставьте firebaseConfig в файл firebase-config.js.");
+    return;
+  }
+  setBusy(btn, true);
+  try {
+    const verifier = getRecaptcha();
+    confirmationResult = await signInWithPhoneNumber(auth, phone, verifier);
+    $("phone-code-target").textContent = phone;
+    $("sms-code").value = "";
+    showPhoneCode();
+    showMessage("code-ok", "Код отправлен. Введите 6 цифр из SMS.", "ok");
+  } catch (error) {
+    resetRecaptcha();
+    showMessage("phone-error", russianError(error));
+  } finally {
+    setBusy(btn, false, "Получить код");
+  }
+}
+
+async function doConfirmPhoneCode() {
+  const code = $("sms-code").value.trim();
+  const btn = $("code-btn");
+  showMessage("code-error", "");
+  if (!confirmationResult) {
+    showMessage("code-error", "Сначала запросите код из SMS.");
+    return;
+  }
+  if (!/^\d{6}$/.test(code)) {
+    showMessage("code-error", "Введите 6-значный код из SMS.");
+    return;
+  }
+  setBusy(btn, true);
+  try {
+    await confirmationResult.confirm(code);
+    confirmationResult = null;
+  } catch (error) {
+    showMessage("code-error", russianError(error));
+  } finally {
+    setBusy(btn, false, "Подтвердить код");
+  }
+}
+
+async function logout() {
+  try {
+    if (auth) await signOut(auth);
+  } catch (e) { /* session already closed */ }
+  currentUser = null;
+  confirmationResult = null;
+  resetRecaptcha();
+  showAuthScreen();
+  showLogin();
+}
+
+function bindUi() {
+  $("login-btn").addEventListener("click", doLogin);
+  $("reg-btn").addEventListener("click", doRegister);
+  $("reset-btn").addEventListener("click", doReset);
+  $("resend-verify-btn").addEventListener("click", doResendVerification);
+  $("check-verify-btn").addEventListener("click", doCheckVerification);
+  $("phone-btn").addEventListener("click", doSendPhoneCode);
+  $("code-btn").addEventListener("click", doConfirmPhoneCode);
+  $("logout-btn").addEventListener("click", logout);
+  $("verify-logout-btn").addEventListener("click", logout);
+
+  $("show-register").addEventListener("click", showRegister);
+  $("show-login-from-reg").addEventListener("click", showLogin);
+  $("show-reset").addEventListener("click", showReset);
+  $("show-login-from-reset").addEventListener("click", showLogin);
+  $("show-phone").addEventListener("click", showPhone);
+  $("show-login-from-phone").addEventListener("click", showLogin);
+  $("show-phone-from-code").addEventListener("click", () => {
+    confirmationResult = null;
+    resetRecaptcha();
+    showPhone();
+  });
+  $("show-phone-from-login").addEventListener("click", showPhone);
+  $("show-email-from-phone").addEventListener("click", showLogin);
+  $("email-tab-login").addEventListener("click", showLogin);
+
+  $("login-pass").addEventListener("keydown", (e) => { if (e.key === "Enter") doLogin(); });
+  $("reg-pass2").addEventListener("keydown", (e) => { if (e.key === "Enter") doRegister(); });
+  $("reset-email").addEventListener("keydown", (e) => { if (e.key === "Enter") doReset(); });
+  $("sms-code").addEventListener("keydown", (e) => { if (e.key === "Enter") doConfirmPhoneCode(); });
+  $("phone-number").addEventListener("input", (e) => {
+    e.target.value = formatPhoneLocal(e.target.value);
+  });
+  $("phone-number").addEventListener("keydown", (e) => { if (e.key === "Enter") doSendPhoneCode(); });
+
+  document.querySelectorAll(".nav-item").forEach((item) => {
+    item.addEventListener("click", function () {
+      document.querySelectorAll(".nav-item").forEach((i) => i.classList.remove("active"));
+      this.classList.add("active");
+      document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
+      const page = document.getElementById(this.dataset.page);
+      if (page) page.classList.add("active");
+    });
+  });
+}
+
+function handleAuthState(user) {
+  if (!user) {
+    currentUser = null;
+    showAuthScreen();
+    if ($("verify-form").style.display !== "block" && $("phone-code-form").style.display !== "block") {
+      if ($("login-form").style.display === "none" &&
+          $("register-form").style.display === "none" &&
+          $("reset-form").style.display === "none" &&
+          $("phone-form").style.display === "none") {
+        showLogin();
+      }
+    }
+    return;
+  }
+  if (user.email && !user.emailVerified) {
+    showVerify(user);
+    return;
+  }
+  enterApp(user);
+}
+
+async function initFirebase() {
+  clearLegacyAuth();
+  bindUi();
+  showLogin();
+
+  const cfg = window.FIREBASE_CONFIG;
+  if (!isFirebaseConfigured(cfg)) {
+    $("config-notice").style.display = "block";
+    return;
+  }
+
+  try {
+    const app = initializeApp(cfg);
+    auth = getAuth(app);
+    auth.languageCode = "ru";
+    await setPersistence(auth, browserLocalPersistence);
+    firebaseReady = true;
+    onAuthStateChanged(auth, handleAuthState);
+  } catch (error) {
+    $("config-notice").style.display = "block";
+    $("config-notice").textContent =
+      "Не удалось запустить Firebase. Проверьте firebase-config.js и доступ к www.gstatic.com. " + russianError(error);
+  }
+}
+
+window.AutodilerAuth = {
+  getCurrentUser: () => currentUser,
+  loadUserData: () => (currentUser ? loadUserData(currentUser.uid) : null),
+  saveUserData: (data) => {
+    if (!currentUser) return;
+    saveUserData(currentUser.uid, data);
+  }
+};
+
+initFirebase();
