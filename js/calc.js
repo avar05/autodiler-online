@@ -320,6 +320,138 @@
     return iso ? iso.slice(0, 7) : "";
   }
 
+
+  function rublesInWords(amount) {
+    const val = Math.max(0, money(amount));
+    const rub = Math.floor(val);
+    const kop = Math.round((val - rub) * 100);
+    const unitsM = ["", "один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять"];
+    const unitsF = ["", "одна", "две", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять"];
+    const teens = ["десять", "одиннадцать", "двенадцать", "тринадцать", "четырнадцать", "пятнадцать", "шестнадцать", "семнадцать", "восемнадцать", "девятнадцать"];
+    const tens = ["", "", "двадцать", "тридцать", "сорок", "пятьдесят", "шестьдесят", "семьдесят", "восемьдесят", "девяносто"];
+    const hundreds = ["", "сто", "двести", "триста", "четыреста", "пятьсот", "шестьсот", "семьсот", "восемьсот", "девятьсот"];
+
+    function morph(n, f1, f2, f5) {
+      const m100 = Math.abs(n) % 100;
+      const m10 = m100 % 10;
+      if (m100 > 10 && m100 < 20) return f5;
+      if (m10 > 1 && m10 < 5) return f2;
+      if (m10 === 1) return f1;
+      return f5;
+    }
+
+    function triad(n, female) {
+      const words = [];
+      const h = Math.floor(n / 100);
+      const t = Math.floor((n % 100) / 10);
+      const u = n % 10;
+      if (h) words.push(hundreds[h]);
+      if (t === 1) {
+        words.push(teens[u]);
+      } else {
+        if (t > 1) words.push(tens[t]);
+        if (u) words.push((female ? unitsF : unitsM)[u]);
+      }
+      return words.join(" ");
+    }
+
+    let words = "";
+    if (rub === 0) {
+      words = "ноль";
+    } else {
+      const parts = [];
+      const millions = Math.floor(rub / 1000000);
+      const thousands = Math.floor((rub % 1000000) / 1000);
+      const rem = rub % 1000;
+      if (millions) parts.push(triad(millions, false) + " " + morph(millions, "миллион", "миллиона", "миллионов"));
+      if (thousands) parts.push(triad(thousands, true) + " " + morph(thousands, "тысяча", "тысячи", "тысяч"));
+      if (rem) parts.push(triad(rem, false));
+      words = parts.join(" ").trim();
+    }
+    const capitalized = words.charAt(0).toUpperCase() + words.slice(1);
+    const rubWord = morph(rub, "рубль", "рубля", "рублей");
+    const kopStr = String(kop).padStart(2, "0");
+    const kopWord = morph(kop, "копейка", "копейки", "копеек");
+    return capitalized + " " + rubWord + " " + kopStr + " " + kopWord;
+  }
+
+  function escapeXml(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&apos;");
+  }
+
+  function updXmlFilename(order) {
+    const safeOrder = order || {};
+    const numClean = String(safeOrder.number || "0").replace(/[^0-9A-Za-zА-Яа-я_-]+/g, "-").replace(/^-+|-+$/g, "") || "0";
+    const iso = toIsoDate(safeOrder.closedAt || safeOrder.acceptedAt || new Date()) || toIsoDate(new Date());
+    const dateCompact = String(iso || "").replace(/-/g, "");
+    return "ON_NSCHFDOPPR_ZN-" + numClean + "_" + dateCompact + ".xml";
+  }
+
+  function buildUpdXml(order, enterprise) {
+    const safeOrder = order || {};
+    const totals = orderTotals(safeOrder);
+    const supplier = enterprise || safeOrder.enterprise || "АвтоМастер Онлайн";
+    const buyer = safeOrder.clientName || "Частное лицо";
+    const isoDate = toIsoDate(safeOrder.closedAt || safeOrder.acceptedAt || new Date()) || toIsoDate(new Date());
+    const [yyyy, mm, dd] = isoDate.split("-");
+    const ruDate = dd + "." + mm + "." + yyyy;
+    const fileId = updXmlFilename(safeOrder).replace(/\.xml$/i, "");
+
+    const items = [];
+    (safeOrder.works || []).forEach((w) => {
+      const qty = num(w.qty) || 1;
+      const sum = lineTotal(w.qty, w.price, w.discount);
+      const unitPrice = qty ? money(sum / qty) : money(w.price);
+      items.push({ name: w.name || "Услуга / работа", unitCode: "796", unitName: "усл", qty, price: unitPrice, sum });
+    });
+    (safeOrder.parts || []).forEach((pt) => {
+      const qty = num(pt.qty) || 1;
+      const sum = lineTotal(pt.qty, pt.price, pt.discount);
+      const unitPrice = qty ? money(sum / qty) : money(pt.price);
+      const title = [pt.name || "Товар / запчасть", pt.sku ? "(" + pt.sku + ")" : ""].filter(Boolean).join(" ");
+      items.push({ name: title, unitCode: "796", unitName: pt.unit || "шт", qty, price: unitPrice, sum });
+    });
+
+    const rowsXml = items.map((item, idx) =>
+      '      <СведТов НомСтр="' + (idx + 1) + '" НаимТов="' + escapeXml(item.name) + '" ОКЕИ_Тов="' + escapeXml(item.unitCode) + '" НаимЕдИзм="' + escapeXml(item.unitName) + '" КолТов="' + item.qty + '" ЦенаТов="' + item.price.toFixed(2) + '" СтТовБезНДС="' + item.sum.toFixed(2) + '" НалСт="без НДС" СтТовУчНал="' + item.sum.toFixed(2) + '">' +
+      '<СумНал><БезНДС>без НДС</БезНДС></СумНал>' +
+      '</СведТов>'
+    ).join("\n");
+
+    return [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<Файл ИдФайл="' + escapeXml(fileId) + '" ВерсФорм="5.03" ВерсПрог="АвтоМастер Онлайн">',
+      '  <Документ КНД="1115131" Функция="СЧФДОП" ПоФактХЖ="Документ об отгрузке товаров (выполнении работ), передаче имущественных прав (документ об оказании услуг)" НаимДокОпр="Универсальный передаточный документ" ДатаИнфПр="' + escapeXml(ruDate) + '" ВремИнфПр="12.00.00">',
+      '    <СвСчФакт НомерСчФ="' + escapeXml(safeOrder.number || "—") + '" ДатаСчФ="' + escapeXml(ruDate) + '" КодОКВ="643">',
+      '      <СвПрод>',
+      '        <ИдСв><СвЮЛУч НаимОрг="' + escapeXml(supplier) + '"/></ИдСв>',
+      '      </СвПрод>',
+      '      <СвПокуп>',
+      '        <ИдСв><СвФЛУч ФИО="' + escapeXml(buyer) + '"' + (safeOrder.clientPhone ? ' Тел="' + escapeXml(safeOrder.clientPhone) + '"' : '') + '/></ИдСв>',
+      '      </СвПокуп>',
+      '      <ДопСвФХЖ1 НаимОКВ="Российский рубль"/>',
+      '    </СвСчФакт>',
+      '    <ТаблСчФакт>',
+      rowsXml || '      <!-- Нет позиций -->',
+      '      <ВсегоОпл СтТовБезНДСВсего="' + totals.total.toFixed(2) + '" СтТовУчНалВсего="' + totals.total.toFixed(2) + '">',
+      '        <СумНалВсего><БезНДС>без НДС</БезНДС></СумНалВсего>',
+      '      </ВсегоОпл>',
+      '    </ТаблСчФакт>',
+      '    <СвПродПер>',
+      '      <СвПер СодОпер="Работы выполнены, услуги оказаны, товары переданы" ДатаПер="' + escapeXml(ruDate) + '">',
+      '        <ОснПер НаимОсн="Заказ-наряд" НомОсн="' + escapeXml(safeOrder.number || "—") + '" ДатаОсн="' + escapeXml(ruDate) + '"/>',
+      '      </СвПер>',
+      '    </СвПродПер>',
+      '  </Документ>',
+      '</Файл>'
+    ].join("\n");
+  }
+
   return {
     ORDER_STATUSES,
     ENTERPRISES,
@@ -352,6 +484,9 @@
     inDateRange,
     reportIncludesOrder,
     salaryForExecutor,
-    monthKey
+    monthKey,
+    rublesInWords,
+    updXmlFilename,
+    buildUpdXml
   };
 });

@@ -1,17 +1,17 @@
-import { COLLECTIONS, DEFAULT_POSTS, DEFAULT_WARRANTY_TEXT, DEFAULT_WARRANTY_TEMPLATES } from "./defaults.js?v=20261220-2340";
+import { COLLECTIONS, DEFAULT_POSTS, DEFAULT_WARRANTY_TEXT, DEFAULT_WARRANTY_TEMPLATES } from "./defaults.js?v=20261220-2355";
 import {
   initDb, stopDb, listenCollection, listenDoc, saveDoc, removeDoc, ensureSeedData, newId
-} from "./db.js?v=20261220-2340";
+} from "./db.js?v=20261220-2355";
 import {
   escapeHtml, formatMoney, formatDate, toast, carLabel, matchesQuery, paginate, pagerHtml,
   downloadCsv, downloadExcel, statusClass, openModal, closeModal, field
-} from "./ui.js?v=20261220-2340";
-import { printOrder, buildInvoiceHtml, printInvoice } from "./print.js?v=20261220-2340";
+} from "./ui.js?v=20261220-2355";
+import { printOrder, buildBillHtml, printBill, buildInvoiceHtml, printInvoice } from "./print.js?v=20261220-2355";
 import {
   getMakeOptions, getModelOptions, getTransmissionOptions, getYearOptions, getColorOptions,
   decodeVin, decodeVinOffline, validateVin, normalizeVin
-} from "./car-catalog.js?v=20261220-2340";
-import { attachCombobox, closeCombobox, initComboboxGlobals } from "./combobox.js?v=20261220-2340";
+} from "./car-catalog.js?v=20261220-2355";
+import { attachCombobox, closeCombobox, initComboboxGlobals } from "./combobox.js?v=20261220-2355";
 
 const calc = window.AmoCalc;
 
@@ -492,7 +492,7 @@ function renderOrders() {
         '<td class="col-num">' + formatMoney(order.total) + "</td>" +
         '<td class="col-num">' + formatMoney(order.paid) + "</td>" +
         '<td class="' + debtClass + '">' + formatMoney(order.balance) + "</td>" +
-        '<td class="col-actions"><button type="button" class="btn-row-menu" data-action="order-row-menu" data-id="' + escapeHtml(order.id) + '" title="Действия" aria-label="Действия">⋯</button></td>' +
+        '<td class="col-actions"><button type="button" class="btn-row-menu" data-action="order-row-menu" data-id="' + escapeHtml(order.id) + '" title="Действия" aria-label="Действия">⋮</button></td>' +
       "</tr>";
     }).join("") || '<tr><td colspan="9">Заказ-нарядов пока нет</td></tr>') +
     "</tbody></table></div>";
@@ -595,7 +595,19 @@ function renderOrderTab(order) {
   if (state.orderTab === "payments") return renderPaymentsTab(order);
   if (state.orderTab === "warranty") return renderWarrantyTab(order);
   if (state.orderTab === "print") {
-    return '<div class="toolbar"><button class="btn" data-action="print-order" data-kind="order">Заказ-наряд</button><button class="btn" data-action="print-invoice">Счёт-фактура</button><button class="btn" data-action="print-order" data-kind="warranty">Гарантийный талон</button><button class="btn" data-action="print-order" data-kind="inspect">Акт осмотра ТС</button></div>';
+    return '<div class="toolbar">' +
+      '<button class="btn" data-action="print-order" data-kind="bundle">Групповая печать</button>' +
+      '<button class="btn btn-secondary" data-action="print-order" data-kind="order">Заказ-наряд</button>' +
+      '<button class="btn btn-secondary" data-action="print-order" data-kind="act">Акт выполненных работ</button>' +
+      '<button class="btn btn-secondary" data-action="print-bill">Счёт на оплату</button>' +
+      '<button class="btn btn-secondary" data-action="print-invoice">Счёт-фактура</button>' +
+      '<button class="btn btn-secondary" data-action="print-order" data-kind="upd">УПД</button>' +
+      '<button class="btn btn-secondary" data-action="print-order" data-kind="warranty">Гарантийный талон</button>' +
+      '<button class="btn btn-secondary" data-action="print-order" data-kind="inspect">Акт осмотра ТС</button>' +
+      '<button class="btn btn-secondary" data-action="print-order" data-kind="job">Задание на ремонт</button>' +
+      '<button class="btn btn-secondary" data-action="print-order" data-kind="receipt">Расписка</button>' +
+      '<button class="btn btn-secondary" data-action="print-order" data-kind="recommendations">Рекомендации</button>' +
+    '</div>';
   }
   order.car = Object.assign(emptyCar(), order.car || {});
   const client = clientById(order.clientId);
@@ -1789,13 +1801,107 @@ function openInvoicePreviewModal(order) {
   );
 }
 
-async function duplicateOrder(order) {
+function printExtrasFor(order) {
+  return {
+    payments: paymentsFor(order.id),
+    warrantyText: defaultWarrantyBaseText(),
+    enterprises: enterprisesList()
+  };
+}
+
+function openBillPreviewModal(order) {
+  if (!order) return;
+  const orderWithPayments = Object.assign({}, order, { _payments: paymentsFor(order.id) });
+  const enterprise = order.enterprise || enterprisesList()[0] || "АвтоМастер Онлайн";
+  const html = buildBillHtml(orderWithPayments, enterprise);
+  openModal(
+    "Счёт на оплату — " + order.number,
+    '<div class="toolbar" style="margin-bottom:10px">' +
+      '<button type="button" class="btn" data-action="modal-print-bill" data-order-id="' + escapeHtml(order.id) + '">Печать / PDF</button>' +
+    "</div>" +
+    '<div class="invoice-preview">' + html + "</div>",
+    true
+  );
+}
+
+function openOrderNoteModal(order) {
+  if (!order) return;
+  const currentNote = order.notes || order.note || "";
+  openModal(
+    "Примечание к заказ-наряду " + order.number,
+    '<p class="muted" style="margin-bottom:8px">' + escapeHtml(order.clientName || "Без клиента") + " · " + escapeHtml(carLabel(order.car)) + "</p>" +
+    field("Примечание", '<textarea id="order-quick-note" rows="5" placeholder="Введите примечание к заказ-наряду…">' + escapeHtml(currentNote) + "</textarea>") +
+    '<div class="toolbar" style="margin-top:12px">' +
+      '<button type="button" class="btn" data-action="save-order-note" data-order-id="' + escapeHtml(order.id) + '">Сохранить</button>' +
+    "</div>"
+  );
+}
+
+function openDiagnosticSheetModal(order) {
+  if (!order) return;
+  const car = order.car || {};
+  const diag = order.diagnosticSheet || {};
+  openModal(
+    "Диагностический лист — " + order.number,
+    '<p class="muted" style="margin-bottom:10px">' +
+      '<strong>Клиент:</strong> ' + escapeHtml(order.clientName || "—") +
+      ' · <strong>Авто:</strong> ' + escapeHtml(carLabel(car)) +
+      (car.vin ? " · VIN: " + escapeHtml(car.vin) : "") +
+      (car.mileage ? " · Пробег: " + escapeHtml(car.mileage) : "") +
+      (car.transmission ? " · КПП: " + escapeHtml(car.transmission) : "") +
+    "</p>" +
+    '<div class="grid-2">' +
+      field("Дата диагностики", '<input id="diag-date" type="date" value="' + escapeHtml(diag.date || calc.toIsoDate(new Date())) + '">') +
+      field("Мастер / диагност", '<input id="diag-master" value="' + escapeHtml(diag.master || order.responsible || "") + '">') +
+    "</div>" +
+    '<div style="margin-top:8px">' +
+      field("Жалобы клиента", '<input id="diag-complaints" value="' + escapeHtml(diag.complaints || order.reason || "") + '">') +
+    "</div>" +
+    '<div class="grid-2" style="margin-top:8px">' +
+      field("Компьютерная диагностика (коды ошибок DTC)", '<input id="diag-dtc" placeholder="Ошибок нет / P0730…" value="' + escapeHtml(diag.dtc || "") + '">') +
+      field("Уровень и состояние масла АКПП / КПП", '<input id="diag-oil" placeholder="В норме / тёмное, запах гари…" value="' + escapeHtml(diag.oil || "") + '">') +
+      field("Тест-драйв (переключения, толчки, пробуксовки)", '<input id="diag-testdrive" placeholder="Переключения плавные / пинок 2-3…" value="' + escapeHtml(diag.testDrive || "") + '">') +
+      field("Гидроблок / мехатроник / соленоиды", '<input id="diag-valvebody" placeholder="Давление в норме / требуется ремонт…" value="' + escapeHtml(diag.valveBody || "") + '">') +
+    "</div>" +
+    '<div style="margin-top:8px">' +
+      field("Ходовая, течи, привода, опоры", '<input id="diag-leaks" placeholder="Течей нет / запотевание сальника…" value="' + escapeHtml(diag.leaks || "") + '">') +
+    "</div>" +
+    '<div style="margin-top:8px">' +
+      field("Заключение и рекомендации", '<textarea id="diag-conclusion" rows="4">' + escapeHtml(diag.conclusion || order.recommendations || "") + "</textarea>") +
+    "</div>" +
+    '<div class="toolbar" style="margin-top:12px">' +
+      '<button type="button" class="btn" data-action="save-diagnostic-sheet" data-order-id="' + escapeHtml(order.id) + '">Сохранить</button>' +
+      '<button type="button" class="btn btn-secondary" data-action="print-diagnostic-sheet" data-order-id="' + escapeHtml(order.id) + '">Сохранить и распечатать</button>' +
+    "</div>",
+    true
+  );
+}
+
+function exportOrderUpdXml(order) {
+  if (!order) return;
+  const enterprise = order.enterprise || enterprisesList()[0] || "АвтоМастер Онлайн";
+  const xml = calc.buildUpdXml(order, enterprise);
+  const filename = calc.updXmlFilename(order);
+  const blob = new Blob([xml], { type: "application/xml;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast("УПД выгружен для ЭДО: " + filename);
+}
+
+async function duplicateOrder(order, targetStatus) {
   if (!order) return;
   const today = calc.toIsoDate(new Date());
+  const status = targetStatus || "Новый";
   const copy = JSON.parse(JSON.stringify(order));
   copy.id = newId("order");
   copy.number = calc.nextOrderNumber(allOrders());
-  copy.status = "Новый";
+  copy.status = status;
   copy.acceptedAt = today;
   copy.closedAt = "";
   copy.postedAt = "";
@@ -1811,7 +1917,7 @@ async function duplicateOrder(order) {
   state.vinHint = null;
   clearOrderHash();
   forceRender();
-  toast("Создана копия: " + copy.number);
+  toast(status === "Калькуляция" ? "Создана калькуляция: " + copy.number : "Создана копия: " + copy.number);
 }
 
 async function deleteOrderWithConfirm(order) {
@@ -1993,11 +2099,34 @@ function initSidebarFlyout() {
   });
 }
 
-// === Work Order Context Menu (Right-click + Three-dots button) ===
+// === Work Order Context Menu (AutoDealer Online 1-to-1: Right-click + Vertical ⋮ button + Cascading Submenus) ===
 let contextMenuEl = null;
+let contextSubmenuEl = null;
+let contextSubmenuTriggerEl = null;
+let contextSubmenuCloseTimer = null;
 let contextMenuRowEl = null;
 
+function closeOrderSubmenu() {
+  clearTimeout(contextSubmenuCloseTimer);
+  if (contextSubmenuEl) {
+    contextSubmenuEl.remove();
+    contextSubmenuEl = null;
+  }
+  if (contextSubmenuTriggerEl) {
+    contextSubmenuTriggerEl.classList.remove("submenu-open");
+    contextSubmenuTriggerEl = null;
+  }
+}
+
+function scheduleCloseOrderSubmenu() {
+  clearTimeout(contextSubmenuCloseTimer);
+  contextSubmenuCloseTimer = setTimeout(() => {
+    closeOrderSubmenu();
+  }, 160);
+}
+
 function closeOrderContextMenu() {
+  closeOrderSubmenu();
   const wasOpen = Boolean(contextMenuEl);
   if (contextMenuEl) {
     contextMenuEl.remove();
@@ -2008,6 +2137,102 @@ function closeOrderContextMenu() {
     contextMenuRowEl = null;
   }
   return wasOpen;
+}
+
+function orderSubmenuSpec(key) {
+  if (key === "create") {
+    return [
+      { action: "ctx-create-refund", label: "Возврат клиента" },
+      { action: "ctx-create-diag", label: "Диагностический лист" },
+      { action: "ctx-create-appointment", label: "Запись на ремонт" },
+      { action: "ctx-create-calculation", label: "Калькуляцию" },
+      { action: "ctx-create-bill", label: "Счет на оплату" },
+      { action: "ctx-create-invoice", label: "Счет-фактуру" },
+      { divider: true },
+      { action: "ctx-create-copy", label: "Копию заказ-наряда" }
+    ];
+  }
+  if (key === "print") {
+    return [
+      { action: "ctx-print-bundle", label: "Групповая печать" },
+      { divider: true },
+      { action: "ctx-print-order", label: "Заказ-наряд" },
+      { action: "ctx-print-inspect", label: "Акт осмотра ТС (без фото)" },
+      { action: "ctx-print-inspect-photo", label: "Акт осмотра ТС (с фото)" },
+      { action: "ctx-print-receipt", label: "Расписка" },
+      { action: "ctx-print-job", label: "Задание на ремонт" },
+      { action: "ctx-print-act", label: "Акт выполненных работ" },
+      { action: "ctx-print-upd", label: "УПД" },
+      { action: "ctx-print-recommendations", label: "Рекомендации" },
+      { action: "ctx-print-warranty", label: "Гарантийный талон" }
+    ];
+  }
+  return null;
+}
+
+function openOrderSubmenu(key, triggerEl, orderId) {
+  clearTimeout(contextSubmenuCloseTimer);
+  if (contextSubmenuEl && contextSubmenuTriggerEl === triggerEl) return;
+  closeOrderSubmenu();
+  const items = orderSubmenuSpec(key);
+  if (!items || !contextMenuEl) return;
+
+  const sub = document.createElement("div");
+  sub.id = "order-context-submenu";
+  sub.className = "context-submenu";
+  sub.setAttribute("role", "menu");
+  sub.innerHTML = items.map((item) => {
+    if (item.divider) return '<div class="context-menu-divider"></div>';
+    return '<button type="button" class="context-menu-item" role="menuitem" data-ctx-action="' + escapeHtml(item.action) + '"><span>' + escapeHtml(item.label) + "</span></button>";
+  }).join("");
+
+  sub.addEventListener("mouseenter", () => {
+    clearTimeout(contextSubmenuCloseTimer);
+  });
+  sub.addEventListener("mouseleave", () => {
+    scheduleCloseOrderSubmenu();
+  });
+  sub.addEventListener("click", async (event) => {
+    event.stopPropagation();
+    const btn = event.target.closest("[data-ctx-action]");
+    if (!btn) return;
+    const action = btn.dataset.ctxAction;
+    closeOrderContextMenu();
+    try {
+      await handleOrderContextAction(action, orderId);
+    } catch (error) {
+      toast(error && error.message ? error.message : "Ошибка действия", "bad");
+    }
+  });
+
+  document.body.appendChild(sub);
+  contextSubmenuEl = sub;
+  contextSubmenuTriggerEl = triggerEl;
+  triggerEl.classList.add("submenu-open");
+
+  const menuRect = contextMenuEl.getBoundingClientRect();
+  const trigRect = triggerEl.getBoundingClientRect();
+  const subRect = sub.getBoundingClientRect();
+  const pad = 8;
+
+  // Prefer opening to the LEFT when near the right edge of the viewport (like AutoDealer Online)
+  const spaceRight = window.innerWidth - menuRect.right - pad;
+  const spaceLeft = menuRect.left - pad;
+  const openLeft = (spaceRight < subRect.width + 6) || (spaceLeft >= subRect.width + 6 && spaceLeft > spaceRight);
+
+  let left = openLeft ? (menuRect.left - subRect.width - 2) : (menuRect.right + 2);
+  if (left < pad) left = pad;
+  if (left + subRect.width > window.innerWidth - pad) left = window.innerWidth - subRect.width - pad;
+
+  let top = trigRect.top - 6;
+  if (top + subRect.height > window.innerHeight - pad) {
+    top = window.innerHeight - subRect.height - pad;
+  }
+  if (top < pad) top = pad;
+
+  sub.classList.add(openLeft ? "open-left" : "open-right");
+  sub.style.left = Math.round(left) + "px";
+  sub.style.top = Math.round(top) + "px";
 }
 
 function openOrderContextMenu(order, anchor, rowEl) {
@@ -2022,30 +2247,49 @@ function openOrderContextMenu(order, anchor, rowEl) {
   menu.dataset.orderId = order.id;
 
   const items = [
-    { action: "ctx-edit", icon: "✏️", label: "Редактировать" },
-    { action: "ctx-open-tab", icon: "↗", label: "Открыть в новом окне" },
-    { action: "ctx-toggle-post", icon: posted ? "↩" : "✅", label: posted ? "Снять проведение" : "Провести" },
-    { action: "ctx-history", icon: "📜", label: "История" },
-    { action: "ctx-refund", icon: "↩", label: "Создать возврат" },
-    { action: "ctx-client", icon: "👤", label: "Клиент" },
-    { action: "ctx-appointment", icon: "📅", label: "Запись" },
-    { action: "ctx-invoice", icon: "🧾", label: "Счёт-фактура" },
-    { action: "ctx-payment", icon: "💳", label: "Принять оплату" },
-    { action: "ctx-duplicate", icon: "📋", label: "Дублировать" },
+    { action: "ctx-edit", label: "Редактировать" },
+    { action: "ctx-toggle-post", label: posted ? "Снять проведение" : "Провести" },
+    { action: "ctx-history", label: "История изменений" },
+    { action: "ctx-note", label: "Примечание" },
     { divider: true },
-    { action: "ctx-delete", icon: "🗑", label: "Удалить", danger: true }
+    { submenu: "create", label: "Создать" },
+    { divider: true },
+    { submenu: "print", label: "Печать" },
+    { action: "ctx-export-upd-xml", label: "Выгрузка УПД в ЭДО" },
+    { divider: true },
+    { action: "ctx-delete", label: "Удалить", danger: true }
   ];
 
-  menu.innerHTML =
-    '<div class="context-menu-head"><strong>' + escapeHtml(order.number) + "</strong><span>" + escapeHtml(order.clientName || "Без клиента") + "</span></div>" +
-    items.map((item) => {
-      if (item.divider) return '<div class="context-menu-divider"></div>';
-      const cls = "context-menu-item" + (item.danger ? " danger" : "");
-      return '<button type="button" class="' + cls + '" role="menuitem" data-ctx-action="' + escapeHtml(item.action) + '"><span>' + item.icon + "</span><span>" + escapeHtml(item.label) + "</span></button>";
-    }).join("");
+  menu.innerHTML = items.map((item) => {
+    if (item.divider) return '<div class="context-menu-divider"></div>';
+    if (item.submenu) {
+      return '<button type="button" class="context-menu-item has-submenu" role="menuitem" aria-haspopup="menu" data-ctx-submenu="' + escapeHtml(item.submenu) + '"><span>' + escapeHtml(item.label) + '</span><span class="context-menu-arrow" aria-hidden="true">▸</span></button>';
+    }
+    const cls = "context-menu-item" + (item.danger ? " danger" : "");
+    return '<button type="button" class="' + cls + '" role="menuitem" data-ctx-action="' + escapeHtml(item.action) + '"><span>' + escapeHtml(item.label) + "</span></button>";
+  }).join("");
+
+  menu.addEventListener("mouseover", (event) => {
+    const itemBtn = event.target.closest(".context-menu-item");
+    if (!itemBtn) return;
+    if (itemBtn.dataset.ctxSubmenu) {
+      openOrderSubmenu(itemBtn.dataset.ctxSubmenu, itemBtn, order.id);
+    } else {
+      scheduleCloseOrderSubmenu();
+    }
+  });
+
+  menu.addEventListener("mouseleave", () => {
+    scheduleCloseOrderSubmenu();
+  });
 
   menu.addEventListener("click", async (event) => {
     event.stopPropagation();
+    const subBtn = event.target.closest("[data-ctx-submenu]");
+    if (subBtn) {
+      openOrderSubmenu(subBtn.dataset.ctxSubmenu, subBtn, order.id);
+      return;
+    }
     const btn = event.target.closest("[data-ctx-action]");
     if (!btn) return;
     const action = btn.dataset.ctxAction;
@@ -2096,28 +2340,17 @@ async function handleOrderContextAction(action, orderId) {
     state.vinHint = null;
     clearOrderHash();
     forceRender();
-  } else if (action === "ctx-open-tab") {
-    const isDraft = state.draftOrder && state.draftOrder.id === order.id;
-    if (isDraft) {
-      toast("Сначала сохраните черновик заказ-наряда", "bad");
-      return;
-    }
-    window.open("#order/" + encodeURIComponent(order.id), "_blank", "noopener");
   } else if (action === "ctx-toggle-post") {
     await toggleOrderPosted(order);
   } else if (action === "ctx-history") {
     openOrderHistoryModal(order);
-  } else if (action === "ctx-refund") {
+  } else if (action === "ctx-note") {
+    openOrderNoteModal(order);
+  } else if (action === "ctx-create-refund") {
     openRefundModal(order);
-  } else if (action === "ctx-client") {
-    const client = (order.clientId && clientById(order.clientId)) ||
-      (order.clientName ? state.clients.find((c) => c.name === order.clientName) : null);
-    if (!client) {
-      toast("К этому заказ-наряду не привязан клиент", "bad");
-      return;
-    }
-    openClientCardModal(client);
-  } else if (action === "ctx-appointment") {
+  } else if (action === "ctx-create-diag") {
+    openDiagnosticSheetModal(order);
+  } else if (action === "ctx-create-appointment") {
     const today = calc.toIsoDate(new Date());
     const posts = state.appSettings.posts || DEFAULT_POSTS;
     const defaultPostId = (posts[0] && posts[0].id) || "post-1";
@@ -2135,13 +2368,36 @@ async function handleOrderContextAction(action, orderId) {
       master: order.responsible || "",
       comment: "По заказ-наряду " + order.number
     });
-  } else if (action === "ctx-invoice") {
+  } else if (action === "ctx-create-calculation") {
+    await duplicateOrder(order, "Калькуляция");
+  } else if (action === "ctx-create-bill") {
+    openBillPreviewModal(order);
+  } else if (action === "ctx-create-invoice") {
     openInvoicePreviewModal(order);
-  } else if (action === "ctx-payment") {
-    refreshOrderMoney(order);
-    openPaymentModal(order, order.balance > 0 ? calc.money(order.balance) : null);
-  } else if (action === "ctx-duplicate") {
-    await duplicateOrder(order);
+  } else if (action === "ctx-create-copy") {
+    await duplicateOrder(order, "Новый");
+  } else if (action === "ctx-print-bundle") {
+    printOrder("bundle", order, printExtrasFor(order));
+  } else if (action === "ctx-print-order") {
+    printOrder("order", order, printExtrasFor(order));
+  } else if (action === "ctx-print-inspect") {
+    printOrder("inspect", order, printExtrasFor(order));
+  } else if (action === "ctx-print-inspect-photo") {
+    printOrder("inspect-photo", order, printExtrasFor(order));
+  } else if (action === "ctx-print-receipt") {
+    printOrder("receipt", order, printExtrasFor(order));
+  } else if (action === "ctx-print-job") {
+    printOrder("job", order, printExtrasFor(order));
+  } else if (action === "ctx-print-act") {
+    printOrder("act", order, printExtrasFor(order));
+  } else if (action === "ctx-print-upd") {
+    printOrder("upd", order, printExtrasFor(order));
+  } else if (action === "ctx-print-recommendations") {
+    printOrder("recommendations", order, printExtrasFor(order));
+  } else if (action === "ctx-print-warranty") {
+    printOrder("warranty", order, printExtrasFor(order));
+  } else if (action === "ctx-export-upd-xml") {
+    exportOrderUpdXml(order);
   } else if (action === "ctx-delete") {
     await deleteOrderWithConfirm(order);
   }
@@ -2365,6 +2621,12 @@ function bindRoot() {
         forceRender();
       } else if (action === "stock-intake") {
         openStockIntakeModal();
+      } else if (action === "print-bill") {
+        const order = orderById(state.selectedOrderId);
+        if (order) {
+          collectOrderFromDom(order);
+          openBillPreviewModal(order);
+        }
       } else if (action === "print-invoice") {
         const order = orderById(state.selectedOrderId);
         if (order) {
@@ -2688,7 +2950,8 @@ function bindRoot() {
   });
 
   document.body.addEventListener("click", async (event) => {
-    if (contextMenuEl && !contextMenuEl.contains(event.target) && !event.target.closest('[data-action="order-row-menu"]')) {
+    const inCtx = (contextMenuEl && contextMenuEl.contains(event.target)) || (contextSubmenuEl && contextSubmenuEl.contains(event.target));
+    if (contextMenuEl && !inCtx && !event.target.closest('[data-action="order-row-menu"]')) {
       closeOrderContextMenu();
     }
     const btn = event.target.closest("#modal-root [data-action]");
@@ -2905,11 +3168,53 @@ function bindRoot() {
         state.quickClientForOrder = false;
         const modal = openModal("Клиент", clientForm(clientById(btn.dataset.id)), true);
         bindModalComboboxes(modal);
+      } else if (action === "modal-print-bill") {
+        const order = orderById(btn.dataset.orderId);
+        if (order) {
+          const orderWithPayments = Object.assign({}, order, { _payments: paymentsFor(order.id) });
+          printBill(orderWithPayments, order.enterprise || enterprisesList()[0] || "АвтоМастер Онлайн");
+        }
       } else if (action === "modal-print-invoice") {
         const order = orderById(btn.dataset.orderId);
         if (order) {
           const orderWithPayments = Object.assign({}, order, { _payments: paymentsFor(order.id) });
           printInvoice(orderWithPayments, order.enterprise || enterprisesList()[0] || "АвтоМастер Онлайн");
+        }
+      } else if (action === "save-order-note") {
+        const order = orderById(btn.dataset.orderId);
+        if (!order) return;
+        const val = ($("order-quick-note") && $("order-quick-note").value) || "";
+        order.notes = val;
+        order.note = val;
+        order.updatedAt = new Date().toISOString();
+        await saveDoc("workOrders", order.id, order);
+        if (state.draftOrder && state.draftOrder.id === order.id) state.draftOrder = null;
+        closeModal();
+        toast("Примечание сохранено");
+      } else if (action === "save-diagnostic-sheet" || action === "print-diagnostic-sheet") {
+        const order = orderById(btn.dataset.orderId);
+        if (!order) return;
+        order.diagnosticSheet = {
+          date: ($("diag-date") && $("diag-date").value) || calc.toIsoDate(new Date()),
+          master: ($("diag-master") && $("diag-master").value.trim()) || "",
+          complaints: ($("diag-complaints") && $("diag-complaints").value.trim()) || "",
+          dtc: ($("diag-dtc") && $("diag-dtc").value.trim()) || "",
+          oil: ($("diag-oil") && $("diag-oil").value.trim()) || "",
+          testDrive: ($("diag-testdrive") && $("diag-testdrive").value.trim()) || "",
+          valveBody: ($("diag-valvebody") && $("diag-valvebody").value.trim()) || "",
+          leaks: ($("diag-leaks") && $("diag-leaks").value.trim()) || "",
+          conclusion: ($("diag-conclusion") && $("diag-conclusion").value.trim()) || ""
+        };
+        if (order.diagnosticSheet.conclusion && !order.recommendations) {
+          order.recommendations = order.diagnosticSheet.conclusion;
+        }
+        order.updatedAt = new Date().toISOString();
+        await saveDoc("workOrders", order.id, order);
+        if (state.draftOrder && state.draftOrder.id === order.id) state.draftOrder = null;
+        closeModal();
+        toast("Диагностический лист сохранён");
+        if (action === "print-diagnostic-sheet") {
+          printOrder("diagnostic", order, printExtrasFor(order));
         }
       } else if (action === "save-appointment") {
         const carMake = ($("a-make") && $("a-make").value.trim()) || "";

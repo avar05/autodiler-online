@@ -112,3 +112,32 @@ describe("warranty presets, mileage, and term text", () => {
     assert.equal(calc.applyWarrantyTermToText(withMileage, "3m", 0), "Условия.\nГарантия 3 МЕС\n1.2. Подробности.");
   });
 });
+
+describe("Russian amount in words and UPD XML export", () => {
+  it("formats Russian rubles and kopecks in words", () => {
+    assert.equal(calc.rublesInWords(0), "Ноль рублей 00 копеек");
+    assert.equal(calc.rublesInWords(1500.5), "Одна тысяча пятьсот рублей 50 копеек");
+    assert.equal(calc.rublesInWords(124321.01), "Сто двадцать четыре тысячи триста двадцать один рубль 01 копейка");
+  });
+
+  it("builds valid UTF-8 UPD XML for Russian EDO with escaped entities", () => {
+    const order = {
+      number: "ЗН-401",
+      acceptedAt: "2026-12-20",
+      clientName: 'ООО "Тест & Сервис"',
+      clientPhone: "+79001234567",
+      enterprise: "ИП Исаев Магомед Исаевич",
+      works: [{ name: "Ремонт АКПП <ZF>", qty: 1, price: 45000, discount: 10 }],
+      parts: [{ name: "Масло ATF", sku: "ZF-8HP", qty: 7, price: 1500, discount: 0, unit: "л" }]
+    };
+    const fname = calc.updXmlFilename(order);
+    assert.equal(fname, "ON_NSCHFDOPPR_ZN-ЗН-401_20261220.xml");
+    const xml = calc.buildUpdXml(order, order.enterprise);
+    assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
+    assert.ok(xml.includes('НаимОрг="ИП Исаев Магомед Исаевич"'));
+    assert.ok(xml.includes('ФИО="ООО &quot;Тест &amp; Сервис&quot;"'));
+    assert.ok(xml.includes('НаимТов="Ремонт АКПП &lt;ZF&gt;"'));
+    assert.ok(xml.includes('НаимТов="Масло ATF (ZF-8HP)"'));
+    assert.ok(xml.includes('СтТовУчНалВсего="51000.00"'));
+  });
+});
