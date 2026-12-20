@@ -8,6 +8,20 @@
   const ENTERPRISES = ["ИП Исаев Магомед Исаевич", "Akpp-one"];
   const WARRANTY_SOON_DAYS = 30;
 
+  const WARRANTY_PRESETS = [
+    { code: "none", label: "Без гарантии", shortLabel: "Без гарантии", textPhrase: "Без гарантии", enabled: false },
+    { code: "14d", label: "14 дней", shortLabel: "14 дн", textPhrase: "Гарантия 14 ДНЕЙ", days: 14, enabled: true },
+    { code: "1m", label: "1 месяц", shortLabel: "1 мес", textPhrase: "Гарантия 1 МЕС", months: 1, enabled: true },
+    { code: "2m", label: "2 месяца", shortLabel: "2 мес", textPhrase: "Гарантия 2 МЕС", months: 2, enabled: true },
+    { code: "3m", label: "3 месяца", shortLabel: "3 мес", textPhrase: "Гарантия 3 МЕС", months: 3, enabled: true },
+    { code: "6m", label: "6 месяцев", shortLabel: "6 мес", textPhrase: "Гарантия 6 МЕС", months: 6, enabled: true },
+    { code: "12m", label: "12 месяцев (1 год)", shortLabel: "12 мес", textPhrase: "Гарантия 12 МЕС", months: 12, enabled: true },
+    { code: "24m", label: "24 месяца (2 года)", shortLabel: "24 мес", textPhrase: "Гарантия 24 МЕС", months: 24, enabled: true },
+    { code: "custom", label: "Свой срок", shortLabel: "Свой срок", textPhrase: "", enabled: true }
+  ];
+
+  const WARRANTY_MILEAGE_PRESETS = [0, 1000, 5000, 10000, 20000, 30000, 50000];
+
   function num(value) {
     if (value == null || value === "") return 0;
     if (typeof value === "number") return Number.isFinite(value) ? value : 0;
@@ -130,6 +144,94 @@
     return toIsoDate(next);
   }
 
+  function addDays(value, days) {
+    const date = parseDate(value);
+    if (!date) return "";
+    const next = new Date(date.getFullYear(), date.getMonth(), date.getDate() + Number(days || 0));
+    return toIsoDate(next);
+  }
+
+  function getWarrantyPreset(code) {
+    return WARRANTY_PRESETS.find((item) => item.code === code) || null;
+  }
+
+  function monthsToWarrantyPreset(months) {
+    const n = num(months);
+    if (n <= 0) return "none";
+    const found = WARRANTY_PRESETS.find((item) => item.months === n);
+    return found ? found.code : "6m";
+  }
+
+  function warrantyEndForPreset(startDate, presetCode, fallbackMonths) {
+    const start = toIsoDate(startDate);
+    if (!start) return "";
+    const preset = getWarrantyPreset(presetCode);
+    if (!preset) return addMonths(start, fallbackMonths == null ? 6 : fallbackMonths);
+    if (preset.code === "none") return "";
+    if (preset.code === "custom") return "";
+    if (preset.days) return addDays(start, preset.days);
+    if (preset.months) return addMonths(start, preset.months);
+    return addMonths(start, fallbackMonths == null ? 6 : fallbackMonths);
+  }
+
+  function inferWarrantyPreset(order, defaultPreset) {
+    if (!order) return defaultPreset || "6m";
+    if (order.warrantyEnabled === false || order.warrantyPreset === "none") return "none";
+    if (order.warrantyPreset && getWarrantyPreset(order.warrantyPreset)) return order.warrantyPreset;
+    const start = toIsoDate(order.warrantyStart);
+    const end = toIsoDate(order.warrantyEnd);
+    if (start && end) {
+      for (let i = 0; i < WARRANTY_PRESETS.length; i++) {
+        const p = WARRANTY_PRESETS[i];
+        if (p.code === "none" || p.code === "custom") continue;
+        if (warrantyEndForPreset(start, p.code) === end) return p.code;
+      }
+      return "custom";
+    }
+    return defaultPreset || "6m";
+  }
+
+  function formatWarrantyMileage(km) {
+    const n = Math.round(num(km));
+    if (n <= 0) return "";
+    return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " км";
+  }
+
+  function warrantyTermBadge(order) {
+    if (!order || order.warrantyEnabled === false || order.warrantyPreset === "none") return "Без гарантии";
+    const presetCode = inferWarrantyPreset(order, "6m");
+    const preset = getWarrantyPreset(presetCode);
+    let label = preset ? preset.shortLabel : "6 мес";
+    if (presetCode === "custom") {
+      const start = toIsoDate(order.warrantyStart);
+      const end = toIsoDate(order.warrantyEnd);
+      if (start && end) {
+        const diff = remainingDays(end, start);
+        if (diff != null && diff > 0) label = diff + " дн";
+      }
+    }
+    const mileage = formatWarrantyMileage(order.warrantyMileageLimit);
+    return mileage ? label + " / " + mileage : label;
+  }
+
+  function applyWarrantyTermToText(text, presetCode, mileageLimit) {
+    const raw = String(text == null ? "" : text);
+    if (!raw) return raw;
+    const preset = getWarrantyPreset(presetCode);
+    if (!preset || preset.code === "custom") return raw;
+    const mileage = formatWarrantyMileage(mileageLimit);
+    let phrase = preset.textPhrase || "";
+    if (preset.code !== "none" && phrase && mileage) {
+      phrase = phrase + " или " + mileage + " пробега";
+    }
+    if (!phrase) return raw;
+    const re = /^(?:Гарантия\s+\d+\s*(?:МЕС(?:ЯЦ(?:А|ЕВ)?)?\.?|ДН(?:Я|ЕЙ)?\.?|ГОД(?:А)?|ЛЕТ)(?:\s*(?:или|\/)\s*[\d\s\u00a0]+км(?:\s+пробега)?)?|Без гарантии)$/gmi;
+    if (re.test(raw)) {
+      return raw.replace(re, phrase);
+    }
+    return raw;
+  }
+
   function startOfDay(value) {
     const date = parseDate(value) || new Date();
     return new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -151,11 +253,18 @@
     return { code: "active", label: "Активна", days };
   }
 
-  function defaultWarrantyDates(startDate, months) {
+  function defaultWarrantyDates(startDate, monthsOrPreset) {
     const start = toIsoDate(startDate) || toIsoDate(new Date());
+    if (typeof monthsOrPreset === "string") {
+      if (monthsOrPreset === "none") return { warrantyStart: "", warrantyEnd: "" };
+      return {
+        warrantyStart: start,
+        warrantyEnd: warrantyEndForPreset(start, monthsOrPreset, 6)
+      };
+    }
     return {
       warrantyStart: start,
-      warrantyEnd: addMonths(start, months == null ? 6 : months)
+      warrantyEnd: addMonths(start, monthsOrPreset == null ? 6 : monthsOrPreset)
     };
   }
 
@@ -215,6 +324,8 @@
     ORDER_STATUSES,
     ENTERPRISES,
     WARRANTY_SOON_DAYS,
+    WARRANTY_PRESETS,
+    WARRANTY_MILEAGE_PRESETS,
     num,
     money,
     lineTotal,
@@ -226,6 +337,14 @@
     parseDate,
     toIsoDate,
     addMonths,
+    addDays,
+    getWarrantyPreset,
+    monthsToWarrantyPreset,
+    warrantyEndForPreset,
+    inferWarrantyPreset,
+    formatWarrantyMileage,
+    warrantyTermBadge,
+    applyWarrantyTermToText,
     remainingDays,
     warrantyStatus,
     defaultWarrantyDates,

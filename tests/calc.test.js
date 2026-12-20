@@ -65,3 +65,47 @@ describe("order numbers and reports", () => {
     assert.equal(calc.reportIncludesOrder({ status: "Отменен" }, true), false);
   });
 });
+
+describe("warranty presets, mileage, and term text", () => {
+  it("calculates end dates for day and month presets", () => {
+    assert.equal(calc.addDays("2026-12-20", 14), "2027-01-03");
+    assert.equal(calc.warrantyEndForPreset("2026-06-20", "14d"), "2026-07-04");
+    assert.equal(calc.warrantyEndForPreset("2026-06-20", "1m"), "2026-07-20");
+    assert.equal(calc.warrantyEndForPreset("2026-06-20", "3m"), "2026-09-20");
+    assert.equal(calc.warrantyEndForPreset("2026-06-20", "12m"), "2027-06-20");
+    assert.equal(calc.warrantyEndForPreset("2026-06-20", "24m"), "2028-06-20");
+    assert.equal(calc.warrantyEndForPreset("2026-06-20", "none"), "");
+  });
+
+  it("supports preset string in defaultWarrantyDates", () => {
+    assert.deepEqual(calc.defaultWarrantyDates("2026-07-01", "none"), { warrantyStart: "", warrantyEnd: "" });
+    assert.deepEqual(calc.defaultWarrantyDates("2026-07-01", "14d"), { warrantyStart: "2026-07-01", warrantyEnd: "2026-07-15" });
+    assert.deepEqual(calc.defaultWarrantyDates("2026-07-01", "12m"), { warrantyStart: "2026-07-01", warrantyEnd: "2027-07-01" });
+  });
+
+  it("infers preset from legacy order dates or disabled flag", () => {
+    assert.equal(calc.inferWarrantyPreset({ warrantyEnabled: false }), "none");
+    assert.equal(calc.inferWarrantyPreset({ warrantyEnabled: true, warrantyStart: "2026-06-20", warrantyEnd: "2026-12-20" }), "6m");
+    assert.equal(calc.inferWarrantyPreset({ warrantyEnabled: true, warrantyStart: "2026-06-20", warrantyEnd: "2027-06-20" }), "12m");
+    assert.equal(calc.inferWarrantyPreset({ warrantyEnabled: true, warrantyStart: "2026-06-20", warrantyEnd: "2026-07-04" }), "14d");
+    assert.equal(calc.inferWarrantyPreset({ warrantyEnabled: true, warrantyStart: "2026-06-20", warrantyEnd: "2026-08-10" }), "custom");
+  });
+
+  it("formats mileage and warranty term badges", () => {
+    assert.equal(calc.formatWarrantyMileage(0), "");
+    assert.equal(calc.formatWarrantyMileage(10000), "10 000 км");
+    assert.equal(calc.warrantyTermBadge({ warrantyEnabled: false }), "Без гарантии");
+    assert.equal(calc.warrantyTermBadge({ warrantyEnabled: true, warrantyPreset: "12m", warrantyMileageLimit: 20000 }), "12 мес / 20 000 км");
+    assert.equal(calc.warrantyTermBadge({ warrantyEnabled: true, warrantyPreset: "14d", warrantyMileageLimit: 0 }), "14 дн");
+    assert.equal(calc.warrantyTermBadge({ warrantyEnabled: true, warrantyPreset: "custom", warrantyStart: "2026-06-01", warrantyEnd: "2026-07-16" }), "45 дн");
+  });
+
+  it("substitutes warranty term and mileage line inside template text", () => {
+    const sample = "Условия.\nГарантия 6 МЕС\n1.2. Подробности.";
+    assert.equal(calc.applyWarrantyTermToText(sample, "12m", 0), "Условия.\nГарантия 12 МЕС\n1.2. Подробности.");
+    assert.equal(calc.applyWarrantyTermToText(sample, "12m", 20000), "Условия.\nГарантия 12 МЕС или 20 000 км пробега\n1.2. Подробности.");
+    const withMileage = "Условия.\nГарантия 12 МЕС или 20 000 км пробега\n1.2. Подробности.";
+    assert.equal(calc.applyWarrantyTermToText(withMileage, "14d", 1000), "Условия.\nГарантия 14 ДНЕЙ или 1 000 км пробега\n1.2. Подробности.");
+    assert.equal(calc.applyWarrantyTermToText(withMileage, "3m", 0), "Условия.\nГарантия 3 МЕС\n1.2. Подробности.");
+  });
+});

@@ -193,3 +193,19 @@ tr.clickable.row-active:hover { background: #dbeafe; }
 a.btn { text-decoration: none; display: inline-flex; align-items: center; gap: 4px; font-size: 14px; line-height: 1.2; }
 .row-ext-link { display: inline-flex; align-items: center; justify-content: center; margin-left: 6px; padding: 1px 5px; border-radius: 5px; color: var(--muted); text-decoration: none; font-size: 13px; border: 1px solid transparent; vertical-align: middle; }
 .row-ext-link:hover { color: var(--accent); background: #eff6ff; border-color: #bfdbfe; }
+
+/* Warranty presets, pills, mileage & templates */
+.warranty-preset-bar { background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.warranty-preset-label { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
+.warranty-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.warranty-pill { border: 1px solid var(--border); background: #ffffff; color: var(--text); padding: 6px 11px; border-radius: 999px; font-size: 13px; font-weight: 500; cursor: pointer; transition: background 0.12s, border-color 0.12s, color 0.12s; }
+.warranty-pill:hover { border-color: var(--accent); color: var(--accent); background: #eff6ff; }
+.warranty-pill.active { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+.warranty-pill.warranty-pill-none.active { background: #64748b; border-color: #64748b; color: #ffffff; }
+.warranty-mileage-row { display: grid; grid-template-columns: 1fr 100px; gap: 6px; }
+.warranty-status-box { display: flex; align-items: center; min-height: 38px; }
+.warranty-template-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.warranty-template-row .field { flex: 1 1 280px; margin-bottom: 0; }
+.warranty-term-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; white-space: nowrap; }
+.custom-templates-list { display: flex; flex-direction: column; gap: 8px; }
+.custom-template-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: #f8fafc; }

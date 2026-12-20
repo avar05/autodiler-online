@@ -1,4 +1,5 @@
-import { escapeHtml, formatDate, formatMoney, carLabel } from "./ui.js?v=20261220-2320";
+import { escapeHtml, formatDate, formatMoney, carLabel } from "./ui.js?v=20261220-2330";
+import { DEFAULT_WARRANTY_TEXT } from "./defaults.js?v=20261220-2330";
 
 function safeNum(v) {
   const n = Number(v);
@@ -27,13 +28,41 @@ function linesTable(rows, columns) {
   );
 }
 
+function warrantySummaryHtml(calc, safeOrder, extras) {
+  const enabled = safeOrder.warrantyEnabled !== false && safeOrder.warrantyPreset !== "none";
+  const fallbackText = (extras && extras.warrantyText && String(extras.warrantyText).trim()) || DEFAULT_WARRANTY_TEXT;
+  const presetCode = calc.inferWarrantyPreset ? calc.inferWarrantyPreset(safeOrder, "6m") : "6m";
+  const preset = calc.getWarrantyPreset ? calc.getWarrantyPreset(presetCode) : null;
+  const mileageStr = calc.formatWarrantyMileage ? calc.formatWarrantyMileage(safeOrder.warrantyMileageLimit) : "";
+
+  if (!enabled) {
+    const noteText = (safeOrder.warrantyText && String(safeOrder.warrantyText).trim()) || "";
+    return (
+      "<p><strong>Гарантия:</strong> Без гарантии</p>" +
+      (noteText ? "<pre class='print-pre'>" + escapeHtml(noteText) + "</pre>" : "")
+    );
+  }
+
+  const periodLabel = preset && preset.code !== "custom" ? preset.label : (calc.warrantyTermBadge ? calc.warrantyTermBadge(safeOrder) : "Свой срок");
+  const datesStr = (safeOrder.warrantyStart || safeOrder.warrantyEnd)
+    ? " (" + formatDate(safeOrder.warrantyStart) + " — " + formatDate(safeOrder.warrantyEnd) + ")"
+    : "";
+  const baseText = (safeOrder.warrantyText && String(safeOrder.warrantyText).trim())
+    || (calc.applyWarrantyTermToText ? calc.applyWarrantyTermToText(fallbackText, presetCode, safeOrder.warrantyMileageLimit) : fallbackText);
+
+  return (
+    "<p><strong>Срок гарантии:</strong> " + escapeHtml(periodLabel) + escapeHtml(datesStr) +
+    (mileageStr ? " · <strong>Ограничение по пробегу:</strong> " + escapeHtml(mileageStr) : "") + "</p>" +
+    "<pre class='print-pre'>" + escapeHtml(baseText) + "</pre>"
+  );
+}
+
 export function buildPrintHtml(kind, order, extras) {
   const calc = window.AmoCalc;
   const safeOrder = order || {};
   const car = safeOrder.car || {};
   const payments = (extras && extras.payments) || [];
   const totals = calc.orderTotals(safeOrder, payments);
-  const warrantyText = safeOrder.warrantyText || (extras && extras.warrantyText) || "";
   const enterpriseTitle =
     safeOrder.enterprise ||
     (extras && Array.isArray(extras.enterprises) && extras.enterprises.length ? extras.enterprises.join(" / ") : "");
@@ -49,10 +78,8 @@ export function buildPrintHtml(kind, order, extras) {
       "<p>Автомобиль: " + escapeHtml(fullCarLine(car)) + "</p>" +
       (car.vin ? "<p>VIN: " + escapeHtml(car.vin) + "</p>" : "") +
       (car.transmission ? "<p>Модель КПП: " + escapeHtml(car.transmission) + "</p>" : "") +
-      "<p>Срок гарантии: " + escapeHtml(formatDate(safeOrder.warrantyStart)) + " — " + escapeHtml(formatDate(safeOrder.warrantyEnd)) + "</p>" +
-      "<p>Гарантия на работы и запчасти: 6 месяцев. На резинотехнические изделия: 2 месяца.</p>" +
-      "<pre class='print-pre'>" + escapeHtml(warrantyText) + "</pre>" +
-      "<p>Дополнительные условия: " + escapeHtml(safeOrder.contractExtra || "—") + "</p>" +
+      warrantySummaryHtml(calc, safeOrder, extras) +
+      (safeOrder.contractExtra ? "<p><strong>Дополнительные условия:</strong> " + escapeHtml(safeOrder.contractExtra) + "</p>" : "") +
       "<p style='margin-top:20px'>Подпись клиента _____________ &nbsp;&nbsp; Подпись исполнителя _____________</p>" +
       "</div>"
     );
@@ -101,6 +128,9 @@ export function buildPrintHtml(kind, order, extras) {
     ]) +
     (safeOrder.recommendations ? "<p><strong>Рекомендации:</strong> " + escapeHtml(safeOrder.recommendations) + "</p>" : "") +
     "<p style='margin-top:12px'><strong>Итого: " + escapeHtml(formatMoney(totals.total)) + "</strong> · Оплачено: " + escapeHtml(formatMoney(totals.paid)) + " · Баланс: " + escapeHtml(formatMoney(totals.balance)) + "</p>" +
+    "<h3>Гарантийные обязательства</h3>" +
+    warrantySummaryHtml(calc, safeOrder, extras) +
+    (safeOrder.contractExtra ? "<p><strong>Дополнительные условия:</strong> " + escapeHtml(safeOrder.contractExtra) + "</p>" : "") +
     "<p style='margin-top:20px'>Подпись клиента _____________ &nbsp;&nbsp; Подпись исполнителя _____________</p>" +
     "</div>"
   );

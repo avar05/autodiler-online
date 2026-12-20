@@ -1,17 +1,17 @@
-import { COLLECTIONS, DEFAULT_POSTS, DEFAULT_WARRANTY_TEXT } from "./defaults.js?v=20261220-2320";
+import { COLLECTIONS, DEFAULT_POSTS, DEFAULT_WARRANTY_TEXT, DEFAULT_WARRANTY_TEMPLATES } from "./defaults.js?v=20261220-2330";
 import {
   initDb, stopDb, listenCollection, listenDoc, saveDoc, removeDoc, ensureSeedData, newId
-} from "./db.js?v=20261220-2320";
+} from "./db.js?v=20261220-2330";
 import {
   escapeHtml, formatMoney, formatDate, toast, carLabel, matchesQuery, paginate, pagerHtml,
   downloadCsv, downloadExcel, statusClass, openModal, closeModal, field
-} from "./ui.js?v=20261220-2320";
-import { printOrder } from "./print.js?v=20261220-2320";
+} from "./ui.js?v=20261220-2330";
+import { printOrder } from "./print.js?v=20261220-2330";
 import {
   getMakeOptions, getModelOptions, getTransmissionOptions, getYearOptions, getColorOptions,
   decodeVin, decodeVinOffline, validateVin, normalizeVin
-} from "./car-catalog.js?v=20261220-2320";
-import { attachCombobox, closeCombobox, initComboboxGlobals } from "./combobox.js?v=20261220-2320";
+} from "./car-catalog.js?v=20261220-2330";
+import { attachCombobox, closeCombobox, initComboboxGlobals } from "./combobox.js?v=20261220-2330";
 
 const calc = window.AmoCalc;
 
@@ -33,7 +33,7 @@ const state = {
   employees: [],
   appointments: [],
   payments: [],
-  warranty: { text: DEFAULT_WARRANTY_TEXT, months: 6, rubberMonths: 2 },
+  warranty: { text: DEFAULT_WARRANTY_TEXT, months: 6, rubberMonths: 2, defaultPreset: "6m", defaultMileageLimit: 0, customTemplates: [] },
   appSettings: { posts: DEFAULT_POSTS.slice(), enterprises: ["Основная организация"], nextOrderSeq: 1 },
   filters: {
     ordersQuery: "",
@@ -48,6 +48,7 @@ const state = {
     partsPage: 1,
     worksQuery: "",
     warrantyQuery: "",
+    warrantyStatus: "",
     reportFrom: "",
     reportTo: "",
     reportDrafts: true,
@@ -107,7 +108,7 @@ function resetState() {
   state.employees = [];
   state.appointments = [];
   state.payments = [];
-  state.warranty = { text: DEFAULT_WARRANTY_TEXT, months: 6, rubberMonths: 2 };
+  state.warranty = { text: DEFAULT_WARRANTY_TEXT, months: 6, rubberMonths: 2, defaultPreset: "6m", defaultMileageLimit: 0, customTemplates: [] };
   state.appSettings = { posts: DEFAULT_POSTS.slice(), enterprises: ["Основная организация"], nextOrderSeq: 1 };
   state.filters = {
     ordersQuery: "",
@@ -122,6 +123,7 @@ function resetState() {
     partsPage: 1,
     worksQuery: "",
     warrantyQuery: "",
+    warrantyStatus: "",
     reportFrom: "",
     reportTo: "",
     reportDrafts: true,
@@ -165,9 +167,100 @@ function refreshOrderMoney(order) {
   return totals;
 }
 
+function defaultWarrantyPreset() {
+  if (state.warranty && state.warranty.defaultPreset && calc.getWarrantyPreset(state.warranty.defaultPreset)) {
+    return state.warranty.defaultPreset;
+  }
+  return calc.monthsToWarrantyPreset(state.warranty && state.warranty.months != null ? state.warranty.months : 6);
+}
+
+function defaultWarrantyMileage() {
+  return calc.num(state.warranty && state.warranty.defaultMileageLimit);
+}
+
+function defaultWarrantyBaseText() {
+  const saved = state.warranty && state.warranty.text;
+  return saved && String(saved).trim() ? String(saved) : DEFAULT_WARRANTY_TEXT;
+}
+
+function allWarrantyTemplates() {
+  const defPreset = defaultWarrantyPreset();
+  const defMileage = defaultWarrantyMileage();
+  const baseText = defaultWarrantyBaseText();
+  const builtIn = DEFAULT_WARRANTY_TEMPLATES.map((tpl) => {
+    if (tpl.isDefault) {
+      return Object.assign({}, tpl, {
+        preset: defPreset,
+        mileageLimit: defMileage,
+        text: baseText
+      });
+    }
+    return tpl;
+  });
+  const custom = Array.isArray(state.warranty && state.warranty.customTemplates)
+    ? state.warranty.customTemplates.filter((item) => item && item.id && item.name)
+    : [];
+  return builtIn.concat(custom);
+}
+
+function applyWarrantyPresetToOrder(order, presetCode) {
+  if (!order) return;
+  const preset = calc.getWarrantyPreset(presetCode) || calc.getWarrantyPreset("6m");
+  order.warrantyPreset = preset.code;
+  if (preset.code === "none") {
+    order.warrantyEnabled = false;
+    order.warrantyStart = "";
+    order.warrantyEnd = "";
+    if (order.warrantyText && String(order.warrantyText).trim()) {
+      order.warrantyText = calc.applyWarrantyTermToText(order.warrantyText, "none", 0);
+    }
+    return;
+  }
+  order.warrantyEnabled = true;
+  const start = order.warrantyStart || order.acceptedAt || calc.toIsoDate(new Date());
+  order.warrantyStart = start;
+  if (preset.code !== "custom") {
+    order.warrantyEnd = calc.warrantyEndForPreset(start, preset.code);
+  }
+  if (!order.warrantyText || !String(order.warrantyText).trim()) {
+    order.warrantyText = defaultWarrantyBaseText();
+  }
+  if (preset.code !== "custom") {
+    order.warrantyText = calc.applyWarrantyTermToText(order.warrantyText, preset.code, order.warrantyMileageLimit);
+  }
+}
+
+function applyWarrantyTemplateToOrder(order, templateId) {
+  if (!order) return;
+  const list = allWarrantyTemplates();
+  const tpl = list.find((item) => item.id === templateId) || list[0];
+  if (!tpl) return;
+  order.warrantyTemplate = tpl.id;
+  order.warrantyMileageLimit = calc.num(tpl.mileageLimit || 0);
+  const presetCode = tpl.preset || defaultWarrantyPreset();
+  order.warrantyPreset = presetCode;
+  if (presetCode === "none") {
+    order.warrantyEnabled = false;
+    order.warrantyStart = "";
+    order.warrantyEnd = "";
+    order.warrantyText = tpl.text || "";
+    return;
+  }
+  order.warrantyEnabled = true;
+  const start = order.warrantyStart || order.acceptedAt || calc.toIsoDate(new Date());
+  order.warrantyStart = start;
+  if (presetCode !== "custom") {
+    order.warrantyEnd = calc.warrantyEndForPreset(start, presetCode);
+  }
+  order.warrantyText = calc.applyWarrantyTermToText(tpl.text || defaultWarrantyBaseText(), presetCode, order.warrantyMileageLimit);
+}
+
 function emptyOrder() {
   const today = calc.toIsoDate(new Date());
-  const warranty = calc.defaultWarrantyDates(today, state.warranty.months || 6);
+  const preset = defaultWarrantyPreset();
+  const mileage = defaultWarrantyMileage();
+  const warranty = calc.defaultWarrantyDates(today, preset);
+  const enabled = preset !== "none";
   return {
     id: newId("order"),
     number: calc.nextOrderNumber(state.workOrders),
@@ -186,10 +279,13 @@ function emptyOrder() {
     responsible: "",
     works: [],
     parts: [],
-    warrantyEnabled: true,
+    warrantyEnabled: enabled,
+    warrantyPreset: preset,
+    warrantyMileageLimit: mileage,
+    warrantyTemplate: "default",
     warrantyStart: warranty.warrantyStart,
     warrantyEnd: warranty.warrantyEnd,
-    warrantyText: state.warranty.text || DEFAULT_WARRANTY_TEXT,
+    warrantyText: enabled ? calc.applyWarrantyTermToText(defaultWarrantyBaseText(), preset, mileage) : "",
     contractExtra: "",
     inspection: ""
   };
@@ -596,27 +692,89 @@ function renderPaymentsTab(order) {
 }
 
 function renderWarrantyTab(order) {
+  const presetCode = calc.inferWarrantyPreset(order, defaultWarrantyPreset());
+  const enabled = presetCode !== "none" && order.warrantyEnabled !== false;
+  const mileage = calc.num(order.warrantyMileageLimit || 0);
+  const mileagePresetVal = calc.WARRANTY_MILEAGE_PRESETS.includes(mileage) ? String(mileage) : "custom";
+  const status = enabled ? calc.warrantyStatus(order.warrantyEnd) : { code: "none", label: "Без гарантии", days: null };
+  const templates = allWarrantyTemplates();
+  const activeTemplate = order.warrantyTemplate || "default";
+  const effectiveText = (order.warrantyText && String(order.warrantyText).trim())
+    ? order.warrantyText
+    : (enabled ? calc.applyWarrantyTermToText(defaultWarrantyBaseText(), presetCode, mileage) : "");
+
+  const pillsHtml = calc.WARRANTY_PRESETS.map((p) => {
+    const active = p.code === presetCode;
+    const cls = "warranty-pill" + (active ? " active" : "") + (p.code === "none" ? " warranty-pill-none" : "");
+    return '<button type="button" class="' + cls + '" data-action="set-warranty-preset" data-preset="' + escapeHtml(p.code) + '">' + escapeHtml(p.shortLabel) + "</button>";
+  }).join("");
+
+  const presetOptions = calc.WARRANTY_PRESETS.map((p) =>
+    '<option value="' + escapeHtml(p.code) + '" ' + (p.code === presetCode ? "selected" : "") + ">" + escapeHtml(p.label) + "</option>"
+  ).join("");
+
+  const mileageOptions = calc.WARRANTY_MILEAGE_PRESETS.map((km) =>
+    '<option value="' + km + '" ' + (mileagePresetVal === String(km) ? "selected" : "") + ">" + (km === 0 ? "Без ограничения" : escapeHtml(calc.formatWarrantyMileage(km))) + "</option>"
+  ).join("") + '<option value="custom" ' + (mileagePresetVal === "custom" ? "selected" : "") + ">Другой пробег...</option>";
+
+  const templateOptions = templates.map((tpl) =>
+    '<option value="' + escapeHtml(tpl.id) + '" ' + (tpl.id === activeTemplate ? "selected" : "") + ">" + escapeHtml(tpl.name) + "</option>"
+  ).join("");
+
+  const statusText = enabled
+    ? status.label + (status.days != null ? " (" + (status.days >= 0 ? "осталось " + status.days + " дн." : "просрочена " + Math.abs(status.days) + " дн.") + ")" : "")
+    : "Без гарантии";
+
   return (
-    '<label><input type="checkbox" data-order="warrantyEnabled" ' + (order.warrantyEnabled ? "checked" : "") + "> Гарантия включена (по умолчанию 6 месяцев на ремонт АКПП и 2 месяца на резинотехнические изделия)</label>" +
-    '<div class="grid-2" style="margin-top:10px">' +
+    '<div class="warranty-preset-bar">' +
+      '<div class="warranty-preset-label">Вариант гарантии / Срок</div>' +
+      '<div class="warranty-pills">' + pillsHtml + "</div>" +
+    "</div>" +
+    '<div class="grid-3" style="margin-top:10px">' +
+      field("Срок гарантии", '<select data-order="warrantyPreset">' + presetOptions + "</select>") +
+      field("Ограничение по пробегу (км)",
+        '<div class="warranty-mileage-row">' +
+          '<select data-warranty-mileage-select>' + mileageOptions + "</select>" +
+          '<input type="number" min="0" step="500" data-order="warrantyMileageLimit" placeholder="км" value="' + (mileage > 0 ? escapeHtml(String(mileage)) : "") + '">' +
+        "</div>"
+      ) +
+      field("Статус гарантии", '<div class="warranty-status-box"><span class="status ' + statusClass(status.label) + '">' + escapeHtml(statusText) + "</span></div>") +
+    "</div>" +
+    '<div class="grid-2" style="margin-top:10px;' + (enabled ? "" : "display:none;") + '">' +
       field("Начало гарантии", '<input type="date" data-order="warrantyStart" value="' + escapeHtml(order.warrantyStart || "") + '">') +
       field("Окончание гарантии", '<input type="date" data-order="warrantyEnd" value="' + escapeHtml(order.warrantyEnd || "") + '">') +
     "</div>" +
-    field("Гарантийные обязательства", '<textarea data-order="warrantyText" style="min-height:220px">' + escapeHtml(order.warrantyText || state.warranty.text || "") + "</textarea>") +
+    '<div class="warranty-template-row" style="margin-top:10px">' +
+      field("Шаблон гарантии", '<select data-order="warrantyTemplate" data-warranty-template>' + templateOptions + "</select>") +
+      '<button type="button" class="btn btn-secondary" data-action="apply-warranty-template">Заполнить из шаблона</button>' +
+    "</div>" +
+    field("Гарантийные обязательства", '<textarea data-order="warrantyText" style="min-height:220px">' + escapeHtml(effectiveText) + "</textarea>") +
     field("Дополнительные условия договора", '<textarea data-order="contractExtra">' + escapeHtml(order.contractExtra || "") + "</textarea>")
   );
 }
 
 function renderWarranties() {
-  const rows = state.workOrders.filter((order) => order.warrantyEnabled).map((order) => {
+  const rows = state.workOrders.filter((order) => order.warrantyEnabled && order.warrantyPreset !== "none").map((order) => {
     const status = calc.warrantyStatus(order.warrantyEnd);
-    return Object.assign({}, order, { warrantyMeta: status });
-  }).filter((order) => matchesQuery([order.number, order.clientName, order.clientPhone, carLabel(order.car), order.car && order.car.transmission].join(" "), state.filters.warrantyQuery));
+    const termBadge = calc.warrantyTermBadge(order);
+    return Object.assign({}, order, { warrantyMeta: status, warrantyTermBadge: termBadge });
+  }).filter((order) => {
+    if (state.filters.warrantyStatus && order.warrantyMeta.code !== state.filters.warrantyStatus) return false;
+    return matchesQuery([order.number, order.clientName, order.clientPhone, carLabel(order.car), order.car && order.car.transmission, order.warrantyTermBadge].join(" "), state.filters.warrantyQuery);
+  });
   return (
     '<h1 class="page-title">Гарантии</h1>' +
-    '<div class="toolbar"><input type="search" data-filter="warrantyQuery" placeholder="Поиск по клиенту, телефону, авто, КПП, номеру" value="' + escapeHtml(state.filters.warrantyQuery) + '"></div>' +
-    '<div class="table-container"><table><thead><tr><th class="col-nowrap">Статус</th><th class="col-num">Осталось дней</th><th class="col-nowrap">Заказ-наряд</th><th class="col-client">Клиент</th><th class="col-nowrap">Телефон</th><th class="col-car">Автомобиль</th><th class="col-nowrap">До</th></tr></thead><tbody>' +
-    (rows.map((order) => '<tr class="clickable" data-action="open-order" data-id="' + escapeHtml(order.id) + '"><td class="col-nowrap"><span class="status ' + statusClass(order.warrantyMeta.label) + '">' + escapeHtml(order.warrantyMeta.label) + '</span></td><td class="col-num">' + (order.warrantyMeta.days == null ? "—" : order.warrantyMeta.days) + '</td><td class="col-nowrap"><strong>' + escapeHtml(order.number) + '</strong></td><td class="col-client">' + escapeHtml(order.clientName || "—") + '</td><td class="col-nowrap">' + escapeHtml(order.clientPhone || "—") + '</td><td class="col-car">' + renderCarCell(order.car) + '</td><td class="col-nowrap">' + formatDate(order.warrantyEnd) + "</td></tr>").join("") || "<tr><td colspan='7'>Гарантийных заказ-нарядов нет</td></tr>") +
+    '<div class="toolbar">' +
+      '<input type="search" data-filter="warrantyQuery" placeholder="Поиск по клиенту, телефону, авто, КПП, номеру, сроку" value="' + escapeHtml(state.filters.warrantyQuery) + '">' +
+      '<select data-filter="warrantyStatus">' +
+        '<option value="">Все статусы</option>' +
+        '<option value="active" ' + (state.filters.warrantyStatus === "active" ? "selected" : "") + '>Активна</option>' +
+        '<option value="soon" ' + (state.filters.warrantyStatus === "soon" ? "selected" : "") + '>Истекает скоро</option>' +
+        '<option value="expired" ' + (state.filters.warrantyStatus === "expired" ? "selected" : "") + '>Истекла</option>' +
+      "</select>" +
+    "</div>" +
+    '<div class="table-container"><table><thead><tr><th class="col-nowrap">Статус</th><th class="col-nowrap">Срок / пробег</th><th class="col-num">Осталось дней</th><th class="col-nowrap">Заказ-наряд</th><th class="col-client">Клиент</th><th class="col-nowrap">Телефон</th><th class="col-car">Автомобиль</th><th class="col-nowrap">До</th></tr></thead><tbody>' +
+    (rows.map((order) => '<tr class="clickable" data-action="open-order" data-id="' + escapeHtml(order.id) + '"><td class="col-nowrap"><span class="status ' + statusClass(order.warrantyMeta.label) + '">' + escapeHtml(order.warrantyMeta.label) + '</span></td><td class="col-nowrap"><span class="warranty-term-badge">' + escapeHtml(order.warrantyTermBadge) + '</span></td><td class="col-num">' + (order.warrantyMeta.days == null ? "—" : order.warrantyMeta.days) + '</td><td class="col-nowrap"><strong>' + escapeHtml(order.number) + '</strong></td><td class="col-client">' + escapeHtml(order.clientName || "—") + '</td><td class="col-nowrap">' + escapeHtml(order.clientPhone || "—") + '</td><td class="col-car">' + renderCarCell(order.car) + '</td><td class="col-nowrap">' + formatDate(order.warrantyEnd) + "</td></tr>").join("") || "<tr><td colspan='8'>Гарантийных заказ-нарядов нет</td></tr>") +
     "</tbody></table></div>"
   );
 }
@@ -870,8 +1028,25 @@ function renderManage() {
       '<div id="settings-password-msg" class="auth-error" style="margin-top:8px;display:none;"></div>' +
       '<div class="toolbar" style="margin-top:12px;margin-bottom:0;"><button type="button" class="btn" id="settings-save-password-btn" data-action="save-password">Сохранить пароль</button></div>' +
     "</div>" +
-    field("Гарантийные обязательства по умолчанию", '<textarea id="settings-warranty" style="min-height:220px">' + escapeHtml(state.warranty.text || "") + "</textarea>") +
-    '<div class="toolbar"><button class="btn" data-action="save-warranty-settings">Сохранить шаблон гарантии</button></div>'
+    '<div class="card" style="margin-top:16px">' +
+      '<h2 style="margin:0 0 8px;font-size:17px;">Настройки гарантии</h2>' +
+      '<div class="grid-2">' +
+        field("Срок гарантии по умолчанию (для новых ЗН)", '<select id="settings-warranty-preset">' + calc.WARRANTY_PRESETS.map((p) => '<option value="' + escapeHtml(p.code) + '" ' + (p.code === defaultWarrantyPreset() ? "selected" : "") + ">" + escapeHtml(p.label) + "</option>").join("") + "</select>") +
+        field("Ограничение по пробегу по умолчанию (км)", '<input type="number" min="0" step="500" id="settings-warranty-mileage" placeholder="0 — без ограничения" value="' + (defaultWarrantyMileage() > 0 ? escapeHtml(String(defaultWarrantyMileage())) : "") + '">') +
+      "</div>" +
+      field("Основной шаблон гарантийных обязательств", '<textarea id="settings-warranty" style="min-height:220px">' + escapeHtml(defaultWarrantyBaseText()) + "</textarea>") +
+      '<div class="toolbar"><button type="button" class="btn" data-action="save-warranty-settings">Сохранить настройки гарантии</button></div>' +
+      '<div style="margin-top:14px;border-top:1px solid var(--border);padding-top:12px;">' +
+        '<div class="toolbar" style="justify-content:space-between;margin-bottom:8px;"><strong>Свои шаблоны гарантии</strong><button type="button" class="btn btn-secondary" data-action="add-warranty-template">+ Добавить шаблон</button></div>' +
+        ((Array.isArray(state.warranty.customTemplates) && state.warranty.customTemplates.length)
+          ? '<div class="custom-templates-list">' + state.warranty.customTemplates.map((tpl) => {
+              const p = calc.getWarrantyPreset(tpl.preset);
+              const badge = (p ? p.shortLabel : "6 мес") + (calc.num(tpl.mileageLimit) > 0 ? " / " + calc.formatWarrantyMileage(tpl.mileageLimit) : "");
+              return '<div class="custom-template-item"><div><strong>' + escapeHtml(tpl.name) + '</strong> <span class="warranty-term-badge">' + escapeHtml(badge) + '</span></div><div class="toolbar" style="margin:0"><button type="button" class="btn btn-secondary" data-action="edit-warranty-template" data-id="' + escapeHtml(tpl.id) + '">Изменить</button><button type="button" class="btn btn-secondary" data-action="delete-warranty-template" data-id="' + escapeHtml(tpl.id) + '">Удалить</button></div></div>';
+            }).join("") + "</div>"
+          : '<p class="muted" style="margin:0">Встроенные шаблоны (АКПП 6/12 мес, частичный ремонт 3 мес, РТИ 1–2 мес, без гарантии) уже доступны в каждом заказ-наряде. Здесь можно добавить дополнительные шаблоны.</p>') +
+      "</div>" +
+    "</div>"
   );
 }
 
@@ -894,8 +1069,17 @@ function collectOrderFromDom(order) {
     list[index][key] = ["qty", "price", "discount", "purchasePrice"].includes(key) ? calc.num(el.value) : el.value;
     list[index].total = calc.lineTotal(list[index].qty, list[index].price, list[index].discount);
   });
-  if (order.warrantyEnabled && order.warrantyStart && !order.warrantyEnd) {
-    order.warrantyEnd = calc.addMonths(order.warrantyStart, state.warranty.months || 6);
+  if (document.querySelector('[data-order="warrantyPreset"]')) {
+    order.warrantyEnabled = order.warrantyPreset !== "none";
+    order.warrantyMileageLimit = calc.num(order.warrantyMileageLimit);
+    if (!order.warrantyEnabled) {
+      order.warrantyStart = "";
+      order.warrantyEnd = "";
+    } else if (order.warrantyStart && !order.warrantyEnd && order.warrantyPreset !== "custom") {
+      order.warrantyEnd = calc.warrantyEndForPreset(order.warrantyStart, order.warrantyPreset);
+    }
+  } else if (order.warrantyEnabled && order.warrantyStart && !order.warrantyEnd) {
+    order.warrantyEnd = calc.warrantyEndForPreset(order.warrantyStart, order.warrantyPreset || defaultWarrantyPreset());
   }
   refreshOrderMoney(order);
   return order;
@@ -1432,15 +1616,83 @@ function bindRoot() {
       render();
       return;
     }
+    if (target.dataset.order === "warrantyPreset") {
+      const order = orderById(state.selectedOrderId);
+      if (order) {
+        collectOrderFromDom(order);
+        applyWarrantyPresetToOrder(order, target.value);
+        forceRender();
+      }
+      return;
+    }
+    if (target.hasAttribute("data-warranty-template")) {
+      const order = orderById(state.selectedOrderId);
+      if (order) {
+        collectOrderFromDom(order);
+        applyWarrantyTemplateToOrder(order, target.value);
+        forceRender();
+      }
+      return;
+    }
+    if (target.hasAttribute("data-warranty-mileage-select")) {
+      const order = orderById(state.selectedOrderId);
+      if (order) {
+        const inputEl = root.querySelector('[data-order="warrantyMileageLimit"]');
+        if (target.value === "custom") {
+          if (inputEl) inputEl.focus();
+          return;
+        }
+        const km = calc.num(target.value);
+        order.warrantyMileageLimit = km;
+        if (inputEl) inputEl.value = km > 0 ? String(km) : "";
+        const presetCode = calc.inferWarrantyPreset(order, defaultWarrantyPreset());
+        const textEl = root.querySelector('[data-order="warrantyText"]');
+        const currentText = textEl ? textEl.value : (order.warrantyText || "");
+        const updatedText = calc.applyWarrantyTermToText(currentText, presetCode, km);
+        order.warrantyText = updatedText;
+        if (textEl) textEl.value = updatedText;
+      }
+      return;
+    }
+    if (target.dataset.order === "warrantyMileageLimit") {
+      const order = orderById(state.selectedOrderId);
+      if (order) {
+        const km = calc.num(target.value);
+        order.warrantyMileageLimit = km;
+        const sel = root.querySelector("[data-warranty-mileage-select]");
+        if (sel) sel.value = calc.WARRANTY_MILEAGE_PRESETS.includes(km) ? String(km) : "custom";
+        const presetCode = calc.inferWarrantyPreset(order, defaultWarrantyPreset());
+        const textEl = root.querySelector('[data-order="warrantyText"]');
+        const currentText = textEl ? textEl.value : (order.warrantyText || "");
+        const updatedText = calc.applyWarrantyTermToText(currentText, presetCode, km);
+        order.warrantyText = updatedText;
+        if (textEl) textEl.value = updatedText;
+      }
+      return;
+    }
     if (target.dataset.order === "warrantyStart") {
       const order = orderById(state.selectedOrderId);
       if (order && target.value) {
-        const end = calc.addMonths(target.value, state.warranty.months || 6);
         order.warrantyStart = target.value;
-        order.warrantyEnd = end;
-        const endEl = root.querySelector('[data-order="warrantyEnd"]');
-        if (endEl) endEl.value = end;
+        const presetCode = calc.inferWarrantyPreset(order, defaultWarrantyPreset());
+        if (presetCode !== "custom" && presetCode !== "none") {
+          const end = calc.warrantyEndForPreset(target.value, presetCode);
+          order.warrantyEnd = end;
+          const endEl = root.querySelector('[data-order="warrantyEnd"]');
+          if (endEl) endEl.value = end;
+        }
       }
+      return;
+    }
+    if (target.dataset.order === "warrantyEnd") {
+      const order = orderById(state.selectedOrderId);
+      if (order) {
+        collectOrderFromDom(order);
+        order.warrantyEnd = target.value;
+        order.warrantyPreset = calc.inferWarrantyPreset(Object.assign({}, order, { warrantyPreset: "" }), "custom");
+        forceRender();
+      }
+      return;
     }
     if (target.dataset.line) {
       const order = orderById(state.selectedOrderId);
@@ -1568,7 +1820,7 @@ function bindRoot() {
       } else if (action === "print-order") {
         const order = orderById(state.selectedOrderId);
         collectOrderFromDom(order);
-        printOrder(btn.dataset.kind, order, { payments: paymentsFor(order.id), warrantyText: state.warranty.text, enterprises: enterprisesList() });
+        printOrder(btn.dataset.kind, order, { payments: paymentsFor(order.id), warrantyText: defaultWarrantyBaseText(), enterprises: enterprisesList() });
       } else if (action === "clients-page") {
         state.filters.clientsPage = Number(btn.dataset.page);
         forceRender();
@@ -1686,10 +1938,61 @@ function bindRoot() {
         const data = reportData();
         if (btn.dataset.format === "excel") downloadExcel(state.reportKind + ".xls", data.headers, data.rows);
         else downloadCsv(state.reportKind + ".csv", data.headers, data.rows);
+      } else if (action === "set-warranty-preset") {
+        const order = orderById(state.selectedOrderId);
+        if (order) {
+          collectOrderFromDom(order);
+          applyWarrantyPresetToOrder(order, btn.dataset.preset);
+          forceRender();
+        }
+      } else if (action === "apply-warranty-template") {
+        const order = orderById(state.selectedOrderId);
+        if (order) {
+          collectOrderFromDom(order);
+          const sel = root.querySelector("[data-warranty-template]");
+          applyWarrantyTemplateToOrder(order, sel ? sel.value : "default");
+          forceRender();
+          toast("Шаблон гарантии применён");
+        }
       } else if (action === "save-warranty-settings") {
         const text = $("settings-warranty").value;
-        await saveDoc("settings", "warranty", { text, months: 6, rubberMonths: 2 });
-        toast("Шаблон гарантии сохранён");
+        const defaultPreset = ($("settings-warranty-preset") && $("settings-warranty-preset").value) || "6m";
+        const defaultMileageLimit = calc.num($("settings-warranty-mileage") && $("settings-warranty-mileage").value);
+        const presetObj = calc.getWarrantyPreset(defaultPreset);
+        const months = presetObj && presetObj.months ? presetObj.months : (defaultPreset === "none" ? 0 : 6);
+        const customTemplates = Array.isArray(state.warranty.customTemplates) ? state.warranty.customTemplates : [];
+        await saveDoc("settings", "warranty", {
+          text,
+          months,
+          rubberMonths: 2,
+          defaultPreset,
+          defaultMileageLimit,
+          customTemplates
+        });
+        toast("Настройки гарантии сохранены");
+      } else if (action === "add-warranty-template" || action === "edit-warranty-template") {
+        const existing = action === "edit-warranty-template"
+          ? (state.warranty.customTemplates || []).find((item) => item.id === btn.dataset.id)
+          : null;
+        const presetOptions = calc.WARRANTY_PRESETS.map((p) =>
+          '<option value="' + escapeHtml(p.code) + '" ' + ((existing ? existing.preset : "6m") === p.code ? "selected" : "") + ">" + escapeHtml(p.label) + "</option>"
+        ).join("");
+        openModal(
+          existing ? "Редактировать шаблон гарантии" : "Новый шаблон гарантии",
+          '<input type="hidden" id="wt-id" value="' + escapeHtml(existing ? existing.id : "") + '">' +
+          field("Название шаблона", '<input id="wt-name" placeholder="Например: Ремонт вариатора — 6 мес / 15 000 км" value="' + escapeHtml(existing ? existing.name : "") + '">') +
+          '<div class="grid-2">' +
+            field("Срок гарантии", '<select id="wt-preset">' + presetOptions + "</select>") +
+            field("Ограничение по пробегу (км)", '<input type="number" min="0" step="500" id="wt-mileage" placeholder="0 — без ограничения" value="' + (existing && calc.num(existing.mileageLimit) > 0 ? escapeHtml(String(existing.mileageLimit)) : "") + '">') +
+          "</div>" +
+          field("Текст гарантийных обязательств", '<textarea id="wt-text" style="min-height:200px">' + escapeHtml(existing ? existing.text : defaultWarrantyBaseText()) + "</textarea>") +
+          '<div class="toolbar" style="margin-top:12px"><button type="button" class="btn" data-action="save-warranty-template-modal">Сохранить шаблон</button></div>',
+          true
+        );
+      } else if (action === "delete-warranty-template") {
+        const list = (state.warranty.customTemplates || []).filter((item) => item.id !== btn.dataset.id);
+        await saveDoc("settings", "warranty", Object.assign({}, state.warranty, { customTemplates: list }));
+        toast("Шаблон удалён");
       } else if (action === "save-password") {
         const msgEl = $("settings-password-msg");
         const setMsg = (text, ok) => {
@@ -1941,6 +2244,29 @@ function bindRoot() {
         state.selectedOrderId = order.id;
         state.orderTab = "info";
         forceRender();
+      } else if (action === "save-warranty-template-modal") {
+        const name = ($("wt-name") && $("wt-name").value.trim()) || "";
+        if (!name) {
+          toast("Укажите название шаблона", "bad");
+          return;
+        }
+        const id = ($("wt-id") && $("wt-id").value) || newId("wtpl");
+        const preset = ($("wt-preset") && $("wt-preset").value) || "6m";
+        const mileageLimit = calc.num($("wt-mileage") && $("wt-mileage").value);
+        const text = ($("wt-text") && $("wt-text").value) || "";
+        const existingList = Array.isArray(state.warranty.customTemplates) ? state.warranty.customTemplates.slice() : [];
+        const idx = existingList.findIndex((item) => item.id === id);
+        const item = { id, name, preset, mileageLimit, text };
+        if (idx >= 0) existingList[idx] = item;
+        else existingList.push(item);
+        await saveDoc("settings", "warranty", Object.assign({}, state.warranty, {
+          text: defaultWarrantyBaseText(),
+          defaultPreset: defaultWarrantyPreset(),
+          defaultMileageLimit: defaultWarrantyMileage(),
+          customTemplates: existingList
+        }));
+        closeModal();
+        toast("Шаблон гарантии сохранён");
       } else if (action === "save-post") {
         const name = $("post-name").value.trim();
         if (!name) return;
@@ -2020,7 +2346,13 @@ export async function startShop(user, firestore) {
     });
     listenDoc("settings", "warranty", (doc) => {
       if (sessionId !== shopSessionId) return;
-      if (doc) state.warranty = doc;
+      if (doc) {
+        state.warranty = Object.assign(
+          { text: DEFAULT_WARRANTY_TEXT, months: 6, rubberMonths: 2, defaultPreset: "6m", defaultMileageLimit: 0, customTemplates: [] },
+          doc,
+          { text: (doc.text && String(doc.text).trim()) ? doc.text : DEFAULT_WARRANTY_TEXT }
+        );
+      }
       if (state.ready) render();
       else done();
     }, onError);

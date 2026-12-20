@@ -6,7 +6,7 @@ import {
   confirmPasswordReset,
   applyActionCode
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
-import { parseAuthActionParams, mapOperationToMode } from "./auth-action-params.js?v=20261220-2320";
+import { parseAuthActionParams, mapOperationToMode } from "./auth-action-params.js?v=20261220-2330";
 
 const ACTION_ERRORS = {
   "auth/expired-action-code": "Срок действия ссылки истёк. Запросите новое письмо на странице входа.",
