@@ -283,9 +283,33 @@ function filteredOrders() {
   }).sort((a, b) => String(b.acceptedAt || "").localeCompare(String(a.acceptedAt || "")));
 }
 
+function renderCarCell(car) {
+  if (!car) return "—";
+  const title = [car.make, car.model].filter(Boolean).join(" ").trim();
+  const details = [car.plate, car.vin].filter(Boolean).join(" · ").trim();
+  const trans = car.transmission ? "КПП: " + car.transmission : "";
+  if (!title && !details && !trans) return "—";
+  return (
+    '<div class="car-cell">' +
+      (title ? '<div class="car-main">' + escapeHtml(title) + "</div>" : "") +
+      (details ? '<div class="muted car-sub">' + escapeHtml(details) + "</div>" : "") +
+      (trans ? '<div class="muted car-sub">' + escapeHtml(trans) + "</div>" : "") +
+    "</div>"
+  );
+}
+
+function renderClientCarsCell(cars) {
+  const list = (cars || []).filter((c) => c && (c.make || c.model || c.plate || c.vin || c.transmission));
+  if (!list.length) return "—";
+  return '<div class="car-list">' + list.map((c) => renderCarCell(c)).join("") + "</div>";
+}
+
 function renderOrders() {
-  const rows = filteredOrders();
   const selected = state.selectedOrderId ? orderById(state.selectedOrderId) : null;
+  if (selected) {
+    return '<h1 class="page-title">Сервис → Заказ-наряды</h1>' + renderOrderEditor(selected);
+  }
+  const rows = filteredOrders();
   const list =
     '<div class="toolbar">' +
       '<input type="search" data-filter="ordersQuery" placeholder="Поиск по номеру, клиенту, телефону, авто, КПП" value="' + escapeHtml(state.filters.ordersQuery) + '">' +
@@ -298,13 +322,23 @@ function renderOrders() {
       '<select data-filter="ordersEnterprise"><option value="">Все предприятия</option>' + enterprisesList().map((item) => '<option ' + (state.filters.ordersEnterprise === item ? "selected" : "") + ">" + escapeHtml(item) + "</option>").join("") + "</select>" +
       '<label><input type="checkbox" data-filter="ordersDebt" ' + (state.filters.ordersDebt ? "checked" : "") + "> Задолженность</label>" +
     "</div>" +
-    '<div class="table-container"><table><thead><tr><th>№</th><th>Дата</th><th>Клиент</th><th>Автомобиль</th><th>Статус</th><th>Сумма</th><th>Баланс</th></tr></thead><tbody>' +
+    '<div class="table-container"><table class="orders-table"><thead><tr><th class="col-nowrap">№</th><th class="col-nowrap">Дата</th><th class="col-client">Клиент</th><th class="col-car">Автомобиль</th><th class="col-nowrap">Статус</th><th class="col-num">Сумма</th><th class="col-num">Оплачено</th><th class="col-num">Долг</th></tr></thead><tbody>' +
     (rows.map((order) => {
       refreshOrderMoney(order);
-      return '<tr class="clickable" data-action="open-order" data-id="' + escapeHtml(order.id) + '"><td>' + escapeHtml(order.number) + "</td><td>" + formatDate(order.acceptedAt) + "</td><td>" + escapeHtml(order.clientName || "—") + "<div class='muted'>" + escapeHtml(order.clientPhone || "") + "</div></td><td>" + escapeHtml(carLabel(order.car)) + (order.car && order.car.transmission ? "<div class='muted'>КПП: " + escapeHtml(order.car.transmission) + "</div>" : "") + '</td><td><span class="status ' + statusClass(order.status) + '">' + escapeHtml(order.status) + "</span></td><td>" + formatMoney(order.total) + "</td><td>" + formatMoney(order.balance) + "</td></tr>";
-    }).join("") || '<tr><td colspan="7">Заказ-нарядов пока нет</td></tr>') +
+      const debtClass = order.balance > 0.009 ? " col-num money-debt" : " col-num";
+      return '<tr class="clickable" data-action="open-order" data-id="' + escapeHtml(order.id) + '">' +
+        '<td class="col-nowrap"><strong>' + escapeHtml(order.number) + "</strong></td>" +
+        '<td class="col-nowrap">' + formatDate(order.acceptedAt) + "</td>" +
+        '<td class="col-client"><div>' + escapeHtml(order.clientName || "—") + "</div>" + (order.clientPhone ? "<div class='muted'>" + escapeHtml(order.clientPhone) + "</div>" : "") + "</td>" +
+        '<td class="col-car">' + renderCarCell(order.car) + "</td>" +
+        '<td class="col-nowrap"><span class="status ' + statusClass(order.status) + '">' + escapeHtml(order.status) + "</span></td>" +
+        '<td class="col-num">' + formatMoney(order.total) + "</td>" +
+        '<td class="col-num">' + formatMoney(order.paid) + "</td>" +
+        '<td class="' + debtClass.trim() + '">' + formatMoney(order.balance) + "</td>" +
+      "</tr>";
+    }).join("") || '<tr><td colspan="8">Заказ-нарядов пока нет</td></tr>') +
     "</tbody></table></div>";
-  return '<h1 class="page-title">Сервис → Заказ-наряды</h1><div class="order-layout"><div>' + list + "</div><div>" + (selected ? renderOrderEditor(selected) : "<div class='card'><p>Выберите заказ-наряд или создайте новый.</p></div>") + "</div></div>";
+  return '<h1 class="page-title">Сервис → Заказ-наряды</h1>' + list;
 }
 
 function renderTotalsBar(order) {
@@ -329,10 +363,18 @@ function renderOrderEditor(order) {
     ["print", "Печать"]
   ];
   return (
-    '<div class="card">' +
-      '<div class="toolbar"><strong>' + escapeHtml(order.number) + "</strong><span class='status " + statusClass(order.status) + "'>" + escapeHtml(order.status) + "</span>" +
-      '<button class="btn" data-action="save-order">Сохранить</button>' +
-      '<button class="btn btn-secondary" data-action="close-order">Закрыть</button></div>' +
+    '<div class="card order-editor-card">' +
+      '<div class="order-editor-bar">' +
+        '<div class="order-editor-bar-left">' +
+          '<button type="button" class="btn btn-secondary" data-action="close-order">← К списку заказ-нарядов</button>' +
+          '<strong class="order-editor-title">' + escapeHtml(order.number) + "</strong>" +
+          "<span class='status " + statusClass(order.status) + "'>" + escapeHtml(order.status) + "</span>" +
+        "</div>" +
+        '<div class="order-editor-bar-right">' +
+          '<button type="button" class="btn" data-action="save-order">Сохранить</button>' +
+          '<button type="button" class="btn btn-secondary" data-action="close-order">Закрыть</button>' +
+        "</div>" +
+      "</div>" +
       '<div class="tabs">' + tabs.map((tab) => '<button class="tab ' + (state.orderTab === tab[0] ? "active" : "") + '" data-action="order-tab" data-tab="' + tab[0] + '">' + tab[1] + "</button>").join("") + "</div>" +
       renderOrderTab(order) +
       '<div class="totals" id="order-totals-bar">' + renderTotalsBar(order) + "</div>" +
@@ -493,8 +535,8 @@ function renderWarranties() {
   return (
     '<h1 class="page-title">Гарантии</h1>' +
     '<div class="toolbar"><input type="search" data-filter="warrantyQuery" placeholder="Поиск по клиенту, телефону, авто, КПП, номеру" value="' + escapeHtml(state.filters.warrantyQuery) + '"></div>' +
-    '<div class="table-container"><table><thead><tr><th>Статус</th><th>Осталось дней</th><th>Заказ-наряд</th><th>Клиент</th><th>Телефон</th><th>Автомобиль</th><th>До</th></tr></thead><tbody>' +
-    (rows.map((order) => '<tr class="clickable" data-action="open-order" data-id="' + escapeHtml(order.id) + '"><td><span class="status ' + statusClass(order.warrantyMeta.label) + '">' + escapeHtml(order.warrantyMeta.label) + "</span></td><td>" + (order.warrantyMeta.days == null ? "—" : order.warrantyMeta.days) + "</td><td>" + escapeHtml(order.number) + "</td><td>" + escapeHtml(order.clientName || "—") + "</td><td>" + escapeHtml(order.clientPhone || "—") + "</td><td>" + escapeHtml(carLabel(order.car)) + (order.car && order.car.transmission ? " · " + escapeHtml(order.car.transmission) : "") + "</td><td>" + formatDate(order.warrantyEnd) + "</td></tr>").join("") || "<tr><td colspan='7'>Гарантийных заказ-нарядов нет</td></tr>") +
+    '<div class="table-container"><table><thead><tr><th class="col-nowrap">Статус</th><th class="col-num">Осталось дней</th><th class="col-nowrap">Заказ-наряд</th><th class="col-client">Клиент</th><th class="col-nowrap">Телефон</th><th class="col-car">Автомобиль</th><th class="col-nowrap">До</th></tr></thead><tbody>' +
+    (rows.map((order) => '<tr class="clickable" data-action="open-order" data-id="' + escapeHtml(order.id) + '"><td class="col-nowrap"><span class="status ' + statusClass(order.warrantyMeta.label) + '">' + escapeHtml(order.warrantyMeta.label) + '</span></td><td class="col-num">' + (order.warrantyMeta.days == null ? "—" : order.warrantyMeta.days) + '</td><td class="col-nowrap"><strong>' + escapeHtml(order.number) + '</strong></td><td class="col-client">' + escapeHtml(order.clientName || "—") + '</td><td class="col-nowrap">' + escapeHtml(order.clientPhone || "—") + '</td><td class="col-car">' + renderCarCell(order.car) + '</td><td class="col-nowrap">' + formatDate(order.warrantyEnd) + "</td></tr>").join("") || "<tr><td colspan='7'>Гарантийных заказ-нарядов нет</td></tr>") +
     "</tbody></table></div>"
   );
 }
@@ -507,8 +549,8 @@ function renderClients() {
   return (
     '<h1 class="page-title">CRM → Клиенты и Автомобили</h1>' +
     '<div class="toolbar"><input type="search" data-filter="clientsQuery" placeholder="Поиск клиента, телефона, госномера, VIN, КПП" value="' + escapeHtml(state.filters.clientsQuery) + '"><button class="btn" data-action="new-client">Добавить клиента</button></div>' +
-    '<div class="table-container"><table><thead><tr><th>Клиент</th><th>Тип</th><th>Телефон</th><th>Email</th><th>ИНН</th><th>Скидка</th><th>Баланс</th><th>Автомобили</th></tr></thead><tbody>' +
-    (page.rows.map((client) => '<tr class="clickable" data-action="open-client" data-id="' + escapeHtml(client.id) + '"><td>' + escapeHtml(client.name) + "</td><td>" + escapeHtml(client.type || "") + "</td><td>" + escapeHtml(client.phone || "") + "</td><td>" + escapeHtml(client.email || "") + "</td><td>" + escapeHtml(client.inn || "") + "</td><td>" + escapeHtml(client.discount || 0) + "</td><td>" + formatMoney(client.balance || 0) + "</td><td>" + escapeHtml((client.cars || []).map((c) => carLabel(c) + (c.transmission ? " (" + c.transmission + ")" : "")).join("; ") || "—") + "</td></tr>").join("") || "<tr><td colspan='8'>Клиентов нет</td></tr>") +
+    '<div class="table-container"><table><thead><tr><th class="col-client">Клиент</th><th class="col-nowrap">Тип</th><th class="col-nowrap">Телефон</th><th>Email</th><th class="col-nowrap">ИНН</th><th class="col-num">Скидка</th><th class="col-num">Баланс</th><th class="col-car">Автомобили</th></tr></thead><tbody>' +
+    (page.rows.map((client) => '<tr class="clickable" data-action="open-client" data-id="' + escapeHtml(client.id) + '"><td class="col-client"><strong>' + escapeHtml(client.name) + '</strong></td><td class="col-nowrap">' + escapeHtml(client.type || "") + '</td><td class="col-nowrap">' + escapeHtml(client.phone || "") + "</td><td>" + escapeHtml(client.email || "") + '</td><td class="col-nowrap">' + escapeHtml(client.inn || "") + '</td><td class="col-num">' + escapeHtml(client.discount || 0) + '%</td><td class="col-num">' + formatMoney(client.balance || 0) + '</td><td class="col-car">' + renderClientCarsCell(client.cars) + "</td></tr>").join("") || "<tr><td colspan='8'>Клиентов нет</td></tr>") +
     "</tbody></table></div>" + pagerHtml(page, "clients-page") +
     (selected ? renderClientDrawer(selected) : "")
   );
@@ -591,21 +633,21 @@ function renderAppointments() {
   } else if (view === "month") {
     const start = calc.parseDate(date);
     const days = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
-    body = '<div class="month-grid">' + Array.from({ length: days }, (_, i) => {
+    body = '<div class="calendar-scroll"><div class="month-grid">' + Array.from({ length: days }, (_, i) => {
       const iso = calc.toIsoDate(new Date(start.getFullYear(), start.getMonth(), i + 1));
       const count = state.appointments.filter((item) => item.date === iso).length;
       return '<div class="day-cell" data-action="calendar-day" data-date="' + iso + '"><strong>' + (i + 1) + "</strong><div>" + count + " записей</div></div>";
-    }).join("") + "</div>";
+    }).join("") + "</div></div>";
   } else {
     const start = calc.parseDate(date);
     const weekday = (start.getDay() + 6) % 7;
     const monday = shiftDate(date, -weekday);
     const days = Array.from({ length: 7 }, (_, i) => shiftDate(monday, i));
-    body = '<div class="week-grid"><div></div>' + days.map((iso) => "<strong>" + formatDate(iso) + "</strong>").join("") +
+    body = '<div class="calendar-scroll"><div class="week-grid"><div></div>' + days.map((iso) => "<strong>" + formatDate(iso) + "</strong>").join("") +
       slots().map((time) => "<div>" + time + "</div>" + days.map((iso) => {
         const items = state.appointments.filter((item) => item.date === iso && item.time === time);
         return '<div class="slot ' + (items.length ? "busy" : "") + '" data-action="open-slot" data-date="' + iso + '" data-time="' + time + '" data-post="' + escapeHtml((posts[0] && posts[0].id) || "post-1") + '">' + (items.map((item) => escapeHtml(item.clientName)).join(", ") || "") + "</div>";
-      }).join("")).join("") + "</div>";
+      }).join("")).join("") + "</div></div>";
   }
   return (
     '<h1 class="page-title">Запись на ремонт</h1>' +

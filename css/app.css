@@ -35,9 +35,9 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
 .nav-group { padding: 14px 20px 6px; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: #94a3b8; }
 .nav-item { padding: 10px 20px; cursor: pointer; font-size: 14.5px; }
 .nav-item:hover, .nav-item.active { background: #0f172a; }
-.main { margin-left: 250px; height: 100vh; display: flex; flex-direction: column; }
+.main { margin-left: 250px; height: 100vh; display: flex; flex-direction: column; min-width: 0; }
 .topbar { background: white; border-bottom: 1px solid var(--border); padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.content { flex: 1; overflow-y: auto; padding: 20px; }
+.content { flex: 1; overflow-y: auto; padding: 20px; min-width: 0; }
 .page-title { font-size: 22px; font-weight: 600; margin-bottom: 16px; }
 .toolbar, .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; }
 .toolbar input, .toolbar select, .filters input, .filters select, .field input, .field select, .field textarea { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; background: white; }
@@ -45,7 +45,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
 .btn { border: none; border-radius: 8px; padding: 8px 12px; background: var(--accent); color: white; cursor: pointer; font-weight: 600; }
 .btn-secondary, .btn.btn-secondary { background: #e2e8f0; color: #0f172a; }
 .btn-danger { background: #ef4444; }
-.table-container { background: white; border: 1px solid var(--border); border-radius: 8px; overflow: auto; }
+.table-container { width: 100%; background: white; border: 1px solid var(--border); border-radius: 8px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
 th { background: #f8fafc; font-weight: 600; color: var(--muted); font-size: 12px; white-space: nowrap; }
@@ -93,13 +93,12 @@ tr.clickable:hover { background: #f8fafc; }
 .week-grid { grid-template-columns: 70px repeat(7, 1fr); }
 .month-grid { grid-template-columns: repeat(7, 1fr); }
 .day-cell { border: 1px solid var(--border); border-radius: 8px; min-height: 80px; padding: 6px; background: white; font-size: 12px; }
-.order-layout { display: grid; grid-template-columns: minmax(280px, 38%) 1fr; gap: 12px; }
 .totals { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; }
 .menu-toggle { display: none; }
 #print-root { display: none; }
 .print-pre { white-space: pre-wrap; font-family: inherit; }
 @media (max-width: 980px) {
-  .order-layout, .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  .grid-2, .grid-3 { grid-template-columns: 1fr; }
 }
 @media (max-width: 768px) {
   .sidebar { width: 100%; height: auto; position: relative; display: none; }
@@ -152,3 +151,22 @@ tr.clickable:hover { background: #f8fafc; }
 .table-container input[data-key="qty"], .table-container input[data-key="discount"] { max-width: 72px; }
 .table-container input[data-key="price"] { max-width: 105px; }
 .order-car-picker { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+
+/* Full-width tables & Work Order editor bar */
+.col-nowrap { white-space: nowrap; }
+.col-num { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.col-client { min-width: 160px; }
+.col-car { min-width: 220px; }
+.car-cell { display: flex; flex-direction: column; gap: 2px; line-height: 1.35; }
+.car-main { font-weight: 500; color: var(--text); }
+.car-sub { font-size: 12.5px; word-break: break-word; }
+.car-list { display: flex; flex-direction: column; gap: 6px; }
+.car-list .car-cell + .car-cell { padding-top: 6px; border-top: 1px dashed var(--border); }
+.money-debt { color: #b91c1c; font-weight: 600; }
+.order-editor-card { width: 100%; }
+.order-editor-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.order-editor-bar-left, .order-editor-bar-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.order-editor-title { font-size: 18px; font-weight: 700; }
+.calendar-scroll { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.week-grid { min-width: 780px; }
+.month-grid { min-width: 640px; }
