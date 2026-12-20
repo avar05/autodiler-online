@@ -174,6 +174,6 @@ describe("internal master expenses", () => {
     assert.equal(totals.expensesTotal, 0);
     assert.equal(totals.profit, 5000);
     assert.equal(calc.expensesTotal(null), 0);
-    assert.ok(Array.isArray(calc.EXPENSE_CATEGORIES) && calc.EXPENSE_CATEGORIES.includes("Запчасти"));
+    assert.ok(Array.isArray(calc.EXPENSE_CATEGORIES) && calc.EXPENSE_CATEGORIES.includes("Запчасти") && calc.EXPENSE_CATEGORIES.includes("Работы") && calc.EXPENSE_CATEGORIES.includes("Зарплата мастера"));
   });
 });

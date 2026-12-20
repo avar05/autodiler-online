@@ -1,17 +1,17 @@
-import { COLLECTIONS, DEFAULT_POSTS, DEFAULT_WARRANTY_TEXT, DEFAULT_WARRANTY_TEMPLATES } from "./defaults.js?v=20261221-0035";
+import { COLLECTIONS, DEFAULT_POSTS, DEFAULT_WARRANTY_TEXT, DEFAULT_WARRANTY_TEMPLATES } from "./defaults.js?v=20261221-0045";
 import {
   initDb, stopDb, listenCollection, listenDoc, saveDoc, removeDoc, ensureSeedData, newId
-} from "./db.js?v=20261221-0035";
+} from "./db.js?v=20261221-0045";
 import {
   escapeHtml, formatMoney, formatDate, toast, carLabel, matchesQuery, paginate, pagerHtml,
   downloadCsv, downloadExcel, statusClass, openModal, closeModal, field
-} from "./ui.js?v=20261221-0035";
-import { printOrder, buildBillHtml, printBill, buildInvoiceHtml, printInvoice } from "./print.js?v=20261221-0035";
+} from "./ui.js?v=20261221-0045";
+import { printOrder, buildBillHtml, printBill, buildInvoiceHtml, printInvoice } from "./print.js?v=20261221-0045";
 import {
   getMakeOptions, getModelOptions, getTransmissionOptions, getYearOptions, getColorOptions,
   decodeVin, decodeVinOffline, validateVin, normalizeVin
-} from "./car-catalog.js?v=20261221-0035";
-import { attachCombobox, closeCombobox, initComboboxGlobals } from "./combobox.js?v=20261221-0035";
+} from "./car-catalog.js?v=20261221-0045";
+import { attachCombobox, closeCombobox, initComboboxGlobals } from "./combobox.js?v=20261221-0045";
 
 const calc = window.AmoCalc;
 
@@ -759,7 +759,7 @@ function renderExpensesTab(order) {
   const expenses = Array.isArray(order.expenses) ? order.expenses : [];
   const totalExp = calc.expensesTotal(expenses);
   const today = calc.toIsoDate(new Date());
-  const cats = calc.EXPENSE_CATEGORIES || ["Запчасти", "Расходники", "Подряд / Токарка", "Доставка / Эвакуатор", "Прочее"];
+  const cats = calc.EXPENSE_CATEGORIES || ["Запчасти", "Работы", "Зарплата мастера", "Расходники", "Подряд / Токарка", "Доставка / Эвакуатор", "Прочее"];
   const catOptions = cats.map((cat) => '<option value="' + escapeHtml(cat) + '">' + escapeHtml(cat) + "</option>").join("");
   const defaultBuyer = order.responsible || "";
   const rowsHtml = expenses.map((item) => {
@@ -782,10 +782,10 @@ function renderExpensesTab(order) {
     : '<tr><td colspan="6" class="muted">Внутренних расходов по этому заказ-наряду пока нет</td></tr>';
 
   return (
-    '<div class="internal-banner">🔒 Внутренние расходы сервиса по этому авто — клиент их не видит, в заказ-наряд, акт, счёт и другие печатные формы они не попадают.</div>' +
+    '<div class="internal-banner">🔒 Внутренние расходы сервиса по этому авто (запчасти, работы, подряд, доставка) — клиент их не видит, в печатные документы они не попадают.</div>' +
     '<div class="expense-add-card">' +
       '<div class="expense-add-grid">' +
-        field("Что купили / расход", '<input type="text" id="exp-title" placeholder="Например: сальник, масло, доставка, токарка" autocomplete="off">') +
+        field("Запчасть / работа / расход", '<input type="text" id="exp-title" placeholder="Например: сальник, ремонт бублика, снятие КПП, доставка" autocomplete="off">') +
         field("Сумма (₽)", '<input type="number" id="exp-amount" step="any" min="0" placeholder="0">') +
         field("Категория", '<select id="exp-category">' + catOptions + "</select>") +
         field("Кто купил / Мастер", '<input type="text" id="exp-buyer" placeholder="Выберите или введите имя" value="' + escapeHtml(defaultBuyer) + '" autocomplete="off">') +
@@ -1610,19 +1610,47 @@ function bindPageComboboxes(root) {
   const expTitle = root.querySelector("#exp-title");
   if (expTitle) {
     attachCombobox(expTitle, {
-      getOptions: () => state.partsCatalog.map((part) => ({
-        value: part.name || "",
-        label: part.name || "",
-        sub: [part.originalNumber || part.sku, part.purchasePrice ? "зак. " + formatMoney(part.purchasePrice) : ""].filter(Boolean).join(" · "),
-        data: part
-      })),
+      getOptions: () => {
+        const workOpts = state.worksCatalog.map((work) => ({
+          value: work.name || "",
+          label: work.name || "",
+          sub: ["Работа", work.group || "", calc.num(work.price) > 0 ? formatMoney(work.price) : ""].filter(Boolean).join(" · "),
+          data: { kind: "work", item: work }
+        }));
+        const partOpts = state.partsCatalog.map((part) => {
+          const buy = calc.num(part.purchasePrice);
+          const sale = calc.num(part.salePrice);
+          const priceSub = buy > 0 ? "закуп " + formatMoney(buy) : (sale > 0 ? formatMoney(sale) : "");
+          return {
+            value: part.name || "",
+            label: part.name || "",
+            sub: ["Запчасть", part.originalNumber || part.sku || "", priceSub].filter(Boolean).join(" · "),
+            data: { kind: "part", item: part }
+          };
+        });
+        return workOpts.concat(partOpts);
+      },
       showAllOnExact: false,
       emptyText: "",
       onSelect: (item) => {
         expTitle.value = item.value || "";
+        const catEl = root.querySelector("#exp-category");
         const amountEl = root.querySelector("#exp-amount");
-        if (amountEl && !amountEl.value && item.data && calc.num(item.data.purchasePrice) > 0) {
-          amountEl.value = String(calc.num(item.data.purchasePrice));
+        if (!item.data) return;
+        if (item.data.kind === "work") {
+          if (catEl) catEl.value = "Работы";
+          const price = calc.num(item.data.item && item.data.item.price);
+          if (amountEl && !amountEl.value && price > 0) {
+            amountEl.value = String(price);
+          }
+        } else if (item.data.kind === "part") {
+          if (catEl) catEl.value = "Запчасти";
+          const buy = calc.num(item.data.item && item.data.item.purchasePrice);
+          const sale = calc.num(item.data.item && item.data.item.salePrice);
+          const suggested = buy > 0 ? buy : sale;
+          if (amountEl && !amountEl.value && suggested > 0) {
+            amountEl.value = String(suggested);
+          }
         }
       }
     });

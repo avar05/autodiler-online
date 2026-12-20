@@ -21,7 +21,7 @@
   ];
 
   const WARRANTY_MILEAGE_PRESETS = [0, 1000, 5000, 10000, 20000, 30000, 50000];
-  const EXPENSE_CATEGORIES = ["Запчасти", "Расходники", "Подряд / Токарка", "Доставка / Эвакуатор", "Прочее"];
+  const EXPENSE_CATEGORIES = ["Запчасти", "Работы", "Зарплата мастера", "Расходники", "Подряд / Токарка", "Доставка / Эвакуатор", "Прочее"];
 
   function num(value) {
     if (value == null || value === "") return 0;
