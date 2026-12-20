@@ -14,10 +14,11 @@
  *  на экране входа появится понятное уведомление.
  */
 window.FIREBASE_CONFIG = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT_ID.firebasestorage.app",
-  messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyAXY8vIjbsAblB-2FbhxEaQVpys4pTOBnU",
+  authDomain: "avtomaster-online.firebaseapp.com",
+  projectId: "avtomaster-online",
+  storageBucket: "avtomaster-online.firebasestorage.app",
+  messagingSenderId: "535475078768",
+  appId: "1:535475078768:web:b40c55aae51b3a08fcd6b5",
+  measurementId: "G-VD330YQQNV"
 };
