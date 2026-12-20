@@ -1,17 +1,17 @@
-import { COLLECTIONS, DEFAULT_POSTS, DEFAULT_WARRANTY_TEXT, DEFAULT_WARRANTY_TEMPLATES } from "./defaults.js?v=20261221-0045";
+import { COLLECTIONS, DEFAULT_POSTS, DEFAULT_WARRANTY_TEXT, DEFAULT_WARRANTY_TEMPLATES } from "./defaults.js?v=20261221-0105";
 import {
   initDb, stopDb, listenCollection, listenDoc, saveDoc, removeDoc, ensureSeedData, newId
-} from "./db.js?v=20261221-0045";
+} from "./db.js?v=20261221-0105";
 import {
   escapeHtml, formatMoney, formatDate, toast, carLabel, matchesQuery, paginate, pagerHtml,
   downloadCsv, downloadExcel, statusClass, openModal, closeModal, field
-} from "./ui.js?v=20261221-0045";
-import { printOrder, buildBillHtml, printBill, buildInvoiceHtml, printInvoice } from "./print.js?v=20261221-0045";
+} from "./ui.js?v=20261221-0105";
+import { printOrder, buildBillHtml, printBill, buildInvoiceHtml, printInvoice } from "./print.js?v=20261221-0105";
 import {
   getMakeOptions, getModelOptions, getTransmissionOptions, getYearOptions, getColorOptions,
   decodeVin, decodeVinOffline, validateVin, normalizeVin
-} from "./car-catalog.js?v=20261221-0045";
-import { attachCombobox, closeCombobox, initComboboxGlobals } from "./combobox.js?v=20261221-0045";
+} from "./car-catalog.js?v=20261221-0105";
+import { attachCombobox, closeCombobox, initComboboxGlobals } from "./combobox.js?v=20261221-0105";
 
 const calc = window.AmoCalc;
 
@@ -20,6 +20,46 @@ const CLIENT_TYPES = ["Физ. лицо", "Юр. лицо", "ИП"];
 const PART_UNITS = ["шт", "л", "кг", "компл", "м", "уп"];
 const EMPLOYEE_POSITIONS = ["Мастер-приёмщик", "Агрегатчик АКПП", "Автомеханик", "Диагност", "Автоэлектрик", "Мастер", "Руководитель"];
 const EMPLOYEE_DEPARTMENTS = ["Сервис", "Агрегатный цех", "Склад", "Приёмка", "Администрация"];
+
+const SECTION_TABS = {
+  home: { title: "Главная", icon: "home" },
+  orders: { title: "Заказ-наряды", icon: "orders" },
+  warranties: { title: "Гарантии", icon: "shield" },
+  appointments: { title: "Запись на ремонт", icon: "calendar" },
+  clients: { title: "Клиенты и Автомобили", icon: "users" },
+  parts: { title: "Номенклатура", icon: "box" },
+  works: { title: "Работы", icon: "wrench" },
+  employees: { title: "Исполнители", icon: "user" },
+  money: { title: "Касса", icon: "wallet" },
+  reports: { title: "Отчёты", icon: "chart" },
+  manage: { title: "Управление", icon: "settings" }
+};
+
+function makeSectionTab(page) {
+  const meta = SECTION_TABS[page] || SECTION_TABS.orders;
+  const resolvedPage = SECTION_TABS[page] ? page : "orders";
+  return { key: "section:" + resolvedPage, kind: "section", page: resolvedPage, title: meta.title, icon: meta.icon };
+}
+
+function tabIconSvg(icon) {
+  const icons = {
+    home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/>',
+    orders: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h6"/>',
+    doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 14l2 2 4-4"/>',
+    shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+    calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+    users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    box: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/>',
+    wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+    user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+    wallet: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M16 12h4"/>',
+    chart: '<path d="M18 20V10M12 20V4M6 20v-6"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>'
+  };
+  return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (icons[icon] || icons.doc) + "</svg>";
+}
+
+let shouldScrollActiveTab = false;
 
 const state = {
   user: null,
@@ -57,10 +97,10 @@ const state = {
     calendarDate: calc.toIsoDate(new Date()),
     moneyMonth: calc.monthKey(new Date())
   },
+  openTabs: [makeSectionTab("orders")],
+  activeTabKey: "section:orders",
+  orderDrafts: new Map(),
   selectedOrderId: null,
-  standaloneOrder: false,
-  orderDrawerAnimate: false,
-  draftOrder: null,
   selectedClientId: null,
   orderTab: "info",
   partsTab: "stock",
@@ -163,8 +203,10 @@ function resetState() {
     calendarDate: calc.toIsoDate(new Date()),
     moneyMonth: calc.monthKey(new Date())
   };
+  state.openTabs = [makeSectionTab("orders")];
+  state.activeTabKey = "section:orders";
+  state.orderDrafts = new Map();
   state.selectedOrderId = null;
-  state.draftOrder = null;
   state.selectedClientId = null;
   state.orderTab = "info";
   state.partsTab = "stock";
@@ -177,8 +219,38 @@ function paymentsFor(orderId) {
   return state.payments.filter((item) => item.workOrderId === orderId && !item.internalExpense && item.category !== "Расход по ЗН");
 }
 
+function cloneOrder(order) {
+  return JSON.parse(JSON.stringify(order));
+}
+
+function isNewDraftOrder(orderId) {
+  if (!orderId) return false;
+  const entry = state.orderDrafts.get("order:" + orderId);
+  return Boolean(entry && entry.isNew);
+}
+
+function syncOrderTabMeta(order) {
+  if (!order) return;
+  const tabKey = "order:" + order.id;
+  const tab = state.openTabs.find((item) => item.key === tabKey);
+  if (tab) tab.title = (order.number && String(order.number).trim()) || "Новый ЗН";
+}
+
+function markOrderSaved(order) {
+  if (!order) return;
+  const tabKey = "order:" + order.id;
+  const entry = state.orderDrafts.get(tabKey);
+  if (entry) {
+    entry.draft = cloneOrder(order);
+    entry.isNew = false;
+  }
+  syncOrderTabMeta(order);
+}
+
 function orderById(id) {
-  if (state.draftOrder && state.draftOrder.id === id) return state.draftOrder;
+  if (!id) return null;
+  const entry = state.orderDrafts.get("order:" + id);
+  if (entry && entry.draft) return entry.draft;
   return state.workOrders.find((item) => item.id === id) || null;
 }
 
@@ -327,26 +399,158 @@ function emptyOrder() {
   };
 }
 
+function activeTab() {
+  return state.openTabs.find((tab) => tab.key === state.activeTabKey) || state.openTabs[0] || null;
+}
+
+function saveActiveOrderDom() {
+  const tab = activeTab();
+  if (!tab || tab.kind !== "order") return;
+  const entry = state.orderDrafts.get(tab.key);
+  if (!entry || !entry.draft) return;
+  const root = $("page-root");
+  if (root && root.querySelector(".order-editor-card")) {
+    collectOrderFromDom(entry.draft);
+    syncOrderTabMeta(entry.draft);
+  }
+  entry.orderTab = state.orderTab || "info";
+}
+
+function renderWorkspaceTabs() {
+  const strip = $("workspace-tabs");
+  if (!strip) return;
+  if (!state.openTabs.length) {
+    const def = makeSectionTab("orders");
+    state.openTabs.push(def);
+    state.activeTabKey = def.key;
+  }
+  strip.innerHTML = state.openTabs.map((tab) => {
+    const isActive = tab.key === state.activeTabKey;
+    const isDraft = tab.kind === "order" && isNewDraftOrder(tab.orderId);
+    return (
+      '<div class="workspace-tab' + (isActive ? " active" : "") + '" role="tab" aria-selected="' + (isActive ? "true" : "false") + '" data-tab-key="' + escapeHtml(tab.key) + '" title="' + escapeHtml(tab.title) + '">' +
+        '<span class="workspace-tab-icon">' + tabIconSvg(tab.icon) + "</span>" +
+        '<span class="workspace-tab-title">' + escapeHtml(tab.title) + "</span>" +
+        (isDraft ? '<span class="workspace-tab-draft-dot" title="Несохранённый черновик"></span>' : "") +
+        '<button type="button" class="workspace-tab-close" data-close-tab="' + escapeHtml(tab.key) + '" title="Закрыть вкладку" aria-label="Закрыть ' + escapeHtml(tab.title) + '">×</button>' +
+      "</div>"
+    );
+  }).join("");
+  if (shouldScrollActiveTab) {
+    shouldScrollActiveTab = false;
+    const activeEl = strip.querySelector(".workspace-tab.active");
+    if (activeEl && activeEl.scrollIntoView) {
+      activeEl.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+    }
+  }
+}
+
+function activateTab(tabKey, options) {
+  const opts = options || {};
+  const tab = state.openTabs.find((item) => item.key === tabKey);
+  if (!tab) return false;
+  if (!opts.skipSave) saveActiveOrderDom();
+  closeCombobox();
+  state.activeTabKey = tab.key;
+  state.vinHint = null;
+  if (tab.kind === "order") {
+    state.page = "orders";
+    state.selectedOrderId = tab.orderId;
+    const entry = state.orderDrafts.get(tab.key);
+    state.orderTab = (entry && entry.orderTab) || "info";
+  } else {
+    state.page = tab.page;
+    state.selectedOrderId = null;
+  }
+  if (!opts.keepHash) clearOrderHash();
+  shouldScrollActiveTab = true;
+  if (!opts.silent) forceRender();
+  return true;
+}
+
+function openSectionTab(page, options) {
+  const opts = options || {};
+  const resolvedPage = SECTION_TABS[page] ? page : "orders";
+  const key = "section:" + resolvedPage;
+  if (!opts.skipSave) saveActiveOrderDom();
+  if (!state.openTabs.some((tab) => tab.key === key)) {
+    state.openTabs.push(makeSectionTab(resolvedPage));
+  }
+  activateTab(key, Object.assign({}, opts, { skipSave: true }));
+  const sidebar = $("sidebar");
+  if (sidebar && sidebar.classList.contains("open")) sidebar.classList.remove("open");
+}
+
+function openOrderTab(orderId, options) {
+  const opts = options || {};
+  if (!orderId) return false;
+  if (!opts.skipSave) saveActiveOrderDom();
+  const key = "order:" + orderId;
+  const existing = state.openTabs.find((tab) => tab.key === key);
+  if (existing) {
+    if (!state.orderDrafts.has(key)) {
+      const base = opts.initialOrder || state.workOrders.find((item) => item.id === orderId);
+      if (base) state.orderDrafts.set(key, { draft: cloneOrder(base), orderTab: "info", isNew: Boolean(opts.isNew) });
+    }
+    return activateTab(key, Object.assign({}, opts, { skipSave: true }));
+  }
+  const base = opts.initialOrder || orderById(orderId);
+  if (!base) return false;
+  if (!state.orderDrafts.has(key)) {
+    state.orderDrafts.set(key, {
+      draft: opts.isNew ? base : cloneOrder(base),
+      orderTab: opts.orderTab || "info",
+      isNew: Boolean(opts.isNew)
+    });
+  }
+  state.openTabs.push({
+    key,
+    kind: "order",
+    orderId: base.id,
+    title: (base.number && String(base.number).trim()) || "Новый ЗН",
+    icon: "doc"
+  });
+  return activateTab(key, Object.assign({}, opts, { skipSave: true }));
+}
+
+function closeTab(tabKey, options) {
+  const opts = options || {};
+  const idx = state.openTabs.findIndex((tab) => tab.key === tabKey);
+  if (idx === -1) return false;
+  const tab = state.openTabs[idx];
+  const wasActive = tab.key === state.activeTabKey;
+  if (tab.kind === "order") {
+    state.orderDrafts.delete(tab.key);
+  }
+  state.openTabs.splice(idx, 1);
+  if (!state.openTabs.length) {
+    const fallback = makeSectionTab("orders");
+    state.openTabs.push(fallback);
+    return activateTab(fallback.key, Object.assign({}, opts, { skipSave: true }));
+  }
+  if (wasActive) {
+    const nextTab = state.openTabs[Math.min(idx, state.openTabs.length - 1)];
+    return activateTab(nextTab.key, Object.assign({}, opts, { skipSave: true }));
+  }
+  if (!opts.silent) renderWorkspaceTabs();
+  return true;
+}
+
 function renderNav() {
+  const tab = activeTab();
+  const activePage = tab && tab.kind === "order" ? "orders" : state.page;
   document.querySelectorAll(".nav-item").forEach((item) => {
-    item.classList.toggle("active", item.dataset.page === state.page);
+    item.classList.toggle("active", item.dataset.page === activePage);
   });
 }
 
 function setPage(page) {
-  closeCombobox();
-  state.page = page;
-  if (page !== "orders") {
-    state.selectedOrderId = null;
-    state.standaloneOrder = false;
-    clearOrderHash();
-  }
-  state.vinHint = null;
-  render();
+  openSectionTab(page);
 }
 
 function render() {
   renderNav();
+  renderWorkspaceTabs();
   const root = $("page-root");
   if (!root) return;
   if (state.error) {
@@ -362,6 +566,20 @@ function render() {
     return;
   }
   closeCombobox();
+  const tab = activeTab();
+  if (tab && tab.kind === "order") {
+    const order = orderById(tab.orderId);
+    if (!order) {
+      closeTab(tab.key);
+      return;
+    }
+    const scroller = root.closest(".content");
+    const prevScroll = scroller ? scroller.scrollTop : 0;
+    root.innerHTML = renderOrderEditor(order);
+    if (scroller) scroller.scrollTop = prevScroll;
+    bindPageComboboxes(root);
+    return;
+  }
   const pages = {
     home: renderHome,
     orders: renderOrders,
@@ -408,7 +626,11 @@ function renderHome() {
 
 function allOrders() {
   const rows = state.workOrders.slice();
-  if (state.draftOrder && !rows.some((item) => item.id === state.draftOrder.id)) rows.unshift(state.draftOrder);
+  state.orderDrafts.forEach((entry) => {
+    if (entry && entry.isNew && entry.draft && !rows.some((item) => item.id === entry.draft.id)) {
+      rows.unshift(entry.draft);
+    }
+  });
   return rows;
 }
 
@@ -470,22 +692,11 @@ function applyOrderHash() {
   if (!hashId) return false;
   const found = orderById(hashId);
   if (!found) return false;
-  state.page = "orders";
-  state.selectedOrderId = found.id;
-  state.standaloneOrder = true;
-  state.orderDrawerAnimate = false;
-  state.orderTab = "info";
-  state.vinHint = null;
+  openOrderTab(found.id, { keepHash: true, silent: true });
   return true;
 }
 
 function renderOrders() {
-  const selected = state.selectedOrderId ? orderById(state.selectedOrderId) : null;
-  if (selected && state.standaloneOrder) {
-    return '<h1 class="page-title">Сервис → Заказ-наряды</h1>' + renderOrderEditor(selected, false, true);
-  }
-  const animateDrawer = Boolean(selected && state.orderDrawerAnimate);
-  if (state.orderDrawerAnimate) state.orderDrawerAnimate = false;
   const rows = filteredOrders();
   const list =
     '<div class="toolbar">' +
@@ -512,8 +723,9 @@ function renderOrders() {
     (rows.map((order) => {
       refreshOrderMoney(order);
       const debtClass = order.balance > 0.009 ? "col-num money-debt" : "col-num";
-      const rowClass = selected && selected.id === order.id ? "clickable row-active" : "clickable";
-      const isDraft = state.draftOrder && state.draftOrder.id === order.id;
+      const isOpenInTab = state.openTabs.some((t) => t.kind === "order" && t.orderId === order.id);
+      const rowClass = isOpenInTab ? "clickable row-active" : "clickable";
+      const isDraft = isNewDraftOrder(order.id);
       const extLink = isDraft ? "" : '<a class="row-ext-link" href="#order/' + encodeURIComponent(order.id) + '" target="_blank" rel="noopener" title="Открыть в новом окне" data-no-row-open="1">↗</a>';
       return '<tr class="' + rowClass + '" data-order-row="1" data-action="open-order" data-id="' + escapeHtml(order.id) + '">' +
         '<td class="col-nowrap"><strong>' + escapeHtml(order.number) + "</strong>" + extLink + "</td>" +
@@ -528,8 +740,7 @@ function renderOrders() {
       "</tr>";
     }).join("") || '<tr><td colspan="9">Заказ-нарядов пока нет</td></tr>') +
     "</tbody></table></div>";
-  const drawer = selected ? renderOrderEditor(selected, animateDrawer, false) : "";
-  return '<h1 class="page-title">Сервис → Заказ-наряды</h1>' + list + drawer;
+  return '<h1 class="page-title">Сервис → Заказ-наряды</h1>' + list;
 }
 
 function renderTotalsBar(order) {
@@ -547,7 +758,7 @@ function renderTotalsBar(order) {
   );
 }
 
-function renderOrderEditor(order, animate, standalone) {
+function renderOrderEditor(order) {
   refreshOrderMoney(order);
   const tabs = [
     ["info", "Инфо"],
@@ -558,8 +769,8 @@ function renderOrderEditor(order, animate, standalone) {
     ["warranty", "Гарантия и договор"],
     ["print", "Печать"]
   ];
-  const isDraft = state.draftOrder && state.draftOrder.id === order.id;
-  const openInTabBtn = (!standalone && !isDraft)
+  const isDraft = isNewDraftOrder(order.id);
+  const openInTabBtn = !isDraft
     ? '<a class="btn btn-secondary" href="#order/' + encodeURIComponent(order.id) + '" target="_blank" rel="noopener">↗ В новом окне</a>'
     : "";
   const tabsAndBody =
@@ -567,31 +778,11 @@ function renderOrderEditor(order, animate, standalone) {
     renderOrderTab(order) +
     '<div class="totals" id="order-totals-bar">' + renderTotalsBar(order) + "</div>";
 
-  if (standalone) {
-    return (
-      '<div class="card order-editor-card">' +
-        '<div class="order-editor-bar">' +
-          '<div class="order-editor-bar-left">' +
-            '<button type="button" class="btn btn-secondary" data-action="close-order">← К списку заказ-нарядов</button>' +
-            '<strong class="order-editor-title">' + escapeHtml(order.number) + "</strong>" +
-            "<span class='status " + statusClass(order.status) + "'>" + escapeHtml(order.status) + "</span>" +
-          "</div>" +
-          '<div class="order-editor-bar-right">' +
-            '<button type="button" class="btn" data-action="save-order">Сохранить</button>' +
-            '<button type="button" class="btn btn-secondary" data-action="close-order">Закрыть</button>' +
-          "</div>" +
-        "</div>" +
-        tabsAndBody +
-      "</div>"
-    );
-  }
-
-  const animCls = animate ? " animate-in" : "";
   return (
-    '<div class="order-drawer-backdrop' + animCls + '" data-action="close-order" aria-hidden="true"></div>' +
-    '<aside class="order-drawer' + animCls + '" role="dialog" aria-modal="true" aria-label="Заказ-наряд ' + escapeHtml(order.number) + '">' +
-      '<div class="order-drawer-head">' +
+    '<div class="card order-editor-card">' +
+      '<div class="order-editor-bar">' +
         '<div class="order-editor-bar-left">' +
+          '<button type="button" class="btn btn-secondary" data-action="goto-orders-list">← Заказ-наряды</button>' +
           '<strong class="order-editor-title">' + escapeHtml(order.number) + "</strong>" +
           "<span class='status " + statusClass(order.status) + "'>" + escapeHtml(order.status) + "</span>" +
         "</div>" +
@@ -599,13 +790,10 @@ function renderOrderEditor(order, animate, standalone) {
           openInTabBtn +
           '<button type="button" class="btn" data-action="save-order">Сохранить</button>' +
           '<button type="button" class="btn btn-secondary" data-action="close-order">Закрыть</button>' +
-          '<button type="button" class="icon-btn order-drawer-close" data-action="close-order" title="Закрыть (Esc)" aria-label="Закрыть">×</button>' +
         "</div>" +
       "</div>" +
-      '<div class="order-drawer-body">' +
-        tabsAndBody +
-      "</div>" +
-    "</aside>"
+      tabsAndBody +
+    "</div>"
   );
 }
 
@@ -1331,10 +1519,12 @@ function collectOrderFromDom(order) {
 }
 
 async function persistOrder(order) {
+  if (!order) return;
   collectOrderFromDom(order);
   order.updatedAt = new Date().toISOString();
   await saveDoc("workOrders", order.id, order);
-  if (state.draftOrder && state.draftOrder.id === order.id) state.draftOrder = null;
+  markOrderSaved(order);
+  renderWorkspaceTabs();
   toast("Заказ-наряд сохранён");
 }
 
@@ -1866,15 +2056,7 @@ function formatDateTime(value) {
 
 function createNewOrder() {
   const order = emptyOrder();
-  state.draftOrder = order;
-  state.standaloneOrder = false;
-  state.orderDrawerAnimate = !state.selectedOrderId || state.page !== "orders";
-  state.selectedOrderId = order.id;
-  state.orderTab = "info";
-  state.vinHint = null;
-  state.page = "orders";
-  clearOrderHash();
-  forceRender();
+  openOrderTab(order.id, { initialOrder: order, isNew: true });
 }
 
 function openPartModal(partObj) {
@@ -1946,7 +2128,8 @@ async function toggleOrderPosted(order) {
   order.updatedAt = new Date().toISOString();
   refreshOrderMoney(order);
   await saveDoc("workOrders", order.id, order);
-  if (state.draftOrder && state.draftOrder.id === order.id) state.draftOrder = null;
+  markOrderSaved(order);
+  renderWorkspaceTabs();
   toast(posted ? "Проведение снято: " + order.number : "Заказ-наряд проведён: " + order.number);
 }
 
@@ -2177,33 +2360,24 @@ async function duplicateOrder(order, targetStatus) {
   copy.expenses = [];
   refreshOrderMoney(copy);
   await saveDoc("workOrders", copy.id, copy);
-  state.standaloneOrder = false;
-  state.orderDrawerAnimate = !state.selectedOrderId || state.page !== "orders";
-  state.page = "orders";
-  state.selectedOrderId = copy.id;
-  state.orderTab = "info";
-  state.vinHint = null;
-  clearOrderHash();
-  forceRender();
+  openOrderTab(copy.id, { initialOrder: copy, isNew: false });
   toast(status === "Калькуляция" ? "Создана калькуляция: " + copy.number : "Создана копия: " + copy.number);
 }
 
 async function deleteOrderWithConfirm(order) {
   if (!order) return;
   if (!window.confirm("Удалить заказ-наряд " + order.number + "?")) return;
-  const isDraft = state.draftOrder && state.draftOrder.id === order.id;
-  if (isDraft) {
-    state.draftOrder = null;
-  } else {
+  const isDraft = isNewDraftOrder(order.id);
+  if (!isDraft) {
     await removeDoc("workOrders", order.id);
   }
-  if (state.selectedOrderId === order.id) {
-    state.selectedOrderId = null;
-    state.standaloneOrder = false;
-    state.vinHint = null;
-    clearOrderHash();
+  const tabKey = "order:" + order.id;
+  state.orderDrafts.delete(tabKey);
+  if (state.openTabs.some((t) => t.key === tabKey)) {
+    closeTab(tabKey);
+  } else {
+    forceRender();
   }
-  forceRender();
   toast("Заказ-наряд удалён");
 }
 
@@ -2600,14 +2774,7 @@ async function handleOrderContextAction(action, orderId) {
   const order = orderById(orderId);
   if (!order) return;
   if (action === "ctx-edit") {
-    state.standaloneOrder = false;
-    state.orderDrawerAnimate = !state.selectedOrderId || state.page !== "orders";
-    state.page = "orders";
-    state.selectedOrderId = order.id;
-    state.orderTab = "info";
-    state.vinHint = null;
-    clearOrderHash();
-    forceRender();
+    openOrderTab(order.id);
   } else if (action === "ctx-toggle-post") {
     await toggleOrderPosted(order);
   } else if (action === "ctx-history") {
@@ -2681,13 +2848,6 @@ function bindRoot() {
     if (closeSidebarFlyout()) return;
     if (document.querySelector(".cb-dropdown")) return;
     if (document.querySelector(".modal-root")) return;
-    if (state.page === "orders" && state.selectedOrderId) {
-      state.selectedOrderId = null;
-      state.standaloneOrder = false;
-      state.vinHint = null;
-      clearOrderHash();
-      forceRender();
-    }
   });
 
   window.addEventListener("hashchange", () => {
@@ -2902,24 +3062,21 @@ function bindRoot() {
           openInvoicePreviewModal(order);
         }
       } else if (action === "open-order") {
-        state.standaloneOrder = false;
-        state.orderDrawerAnimate = !state.selectedOrderId || state.page !== "orders";
-        state.page = "orders";
-        state.selectedOrderId = btn.dataset.id;
-        state.orderTab = "info";
-        state.vinHint = null;
-        clearOrderHash();
-        forceRender();
+        openOrderTab(btn.dataset.id);
+      } else if (action === "goto-orders-list") {
+        openSectionTab("orders");
       } else if (action === "close-order") {
-        state.selectedOrderId = null;
-        state.standaloneOrder = false;
-        state.vinHint = null;
-        clearOrderHash();
-        forceRender();
+        if (state.selectedOrderId) {
+          closeTab("order:" + state.selectedOrderId);
+        } else {
+          openSectionTab("orders");
+        }
       } else if (action === "order-tab") {
         const order = orderById(state.selectedOrderId);
         if (order) collectOrderFromDom(order);
         state.orderTab = btn.dataset.tab;
+        const entry = state.orderDrafts.get("order:" + state.selectedOrderId);
+        if (entry) entry.orderTab = state.orderTab;
         forceRender();
       } else if (action === "parts-tab") {
         const order = orderById(state.selectedOrderId);
@@ -3038,7 +3195,7 @@ function bindRoot() {
         order.expenses = Array.isArray(order.expenses) ? order.expenses : [];
         order.expenses.push(exp);
         refreshOrderMoney(order);
-        const isDraft = state.draftOrder && state.draftOrder.id === order.id;
+        const isDraft = isNewDraftOrder(order.id);
         if (!isDraft) {
           order.updatedAt = new Date().toISOString();
           await saveDoc("workOrders", order.id, order);
@@ -3059,7 +3216,7 @@ function bindRoot() {
         }
         order.expenses = list.filter((item) => item !== target);
         refreshOrderMoney(order);
-        const isDraft = state.draftOrder && state.draftOrder.id === order.id;
+        const isDraft = isNewDraftOrder(order.id);
         if (!isDraft) {
           order.updatedAt = new Date().toISOString();
           await saveDoc("workOrders", order.id, order);
@@ -3463,7 +3620,7 @@ function bindRoot() {
           comment: ($("pay-comment") && $("pay-comment").value.trim()) || ("Оплата " + order.number)
         };
         await saveDoc("payments", newId("pay"), payDoc);
-        const isDraft = state.draftOrder && state.draftOrder.id === order.id;
+        const isDraft = isNewDraftOrder(order.id);
         if (!isDraft) {
           const nextTotals = calc.orderTotals(order, paymentsFor(order.id).concat([payDoc]));
           await saveDoc("workOrders", order.id, Object.assign({}, order, {
@@ -3495,7 +3652,7 @@ function bindRoot() {
           comment: ($("refund-comment") && $("refund-comment").value.trim()) || ("Возврат по " + order.number)
         };
         await saveDoc("payments", newId("pay"), refundDoc);
-        const isDraft = state.draftOrder && state.draftOrder.id === order.id;
+        const isDraft = isNewDraftOrder(order.id);
         if (!isDraft) {
           const nextTotals = calc.orderTotals(order, paymentsFor(order.id).concat([refundDoc]));
           await saveDoc("workOrders", order.id, Object.assign({}, order, {
@@ -3533,14 +3690,7 @@ function bindRoot() {
         openPartModal(null);
       } else if (action === "history-open-order") {
         closeModal();
-        state.standaloneOrder = false;
-        state.orderDrawerAnimate = !state.selectedOrderId || state.page !== "orders";
-        state.page = "orders";
-        state.selectedOrderId = btn.dataset.id;
-        state.orderTab = "info";
-        state.vinHint = null;
-        clearOrderHash();
-        forceRender();
+        openOrderTab(btn.dataset.id);
       } else if (action === "modal-edit-client") {
         state.quickClientForOrder = false;
         const modal = openModal("Клиент", clientForm(clientById(btn.dataset.id)), true);
@@ -3565,7 +3715,8 @@ function bindRoot() {
         order.note = val;
         order.updatedAt = new Date().toISOString();
         await saveDoc("workOrders", order.id, order);
-        if (state.draftOrder && state.draftOrder.id === order.id) state.draftOrder = null;
+        markOrderSaved(order);
+        renderWorkspaceTabs();
         closeModal();
         toast("Примечание сохранено");
       } else if (action === "save-diagnostic-sheet" || action === "print-diagnostic-sheet") {
@@ -3587,7 +3738,8 @@ function bindRoot() {
         }
         order.updatedAt = new Date().toISOString();
         await saveDoc("workOrders", order.id, order);
-        if (state.draftOrder && state.draftOrder.id === order.id) state.draftOrder = null;
+        markOrderSaved(order);
+        renderWorkspaceTabs();
         closeModal();
         toast("Диагностический лист сохранён");
         if (action === "print-diagnostic-sheet") {
@@ -3639,10 +3791,7 @@ function bindRoot() {
         await saveDoc("workOrders", order.id, order);
         closeCombobox();
         closeModal();
-        state.page = "orders";
-        state.selectedOrderId = order.id;
-        state.orderTab = "info";
-        forceRender();
+        openOrderTab(order.id, { initialOrder: order, isNew: false });
       } else if (action === "save-warranty-template-modal") {
         const name = ($("wt-name") && $("wt-name").value.trim()) || "";
         if (!name) {
@@ -3795,8 +3944,10 @@ export function stopShop() {
   closeCombobox();
   closeOrderContextMenu();
   closeSidebarFlyout();
-  const root = $("app-main");
+  const root = $("page-root");
   if (root) root.innerHTML = "";
+  const tabsEl = $("workspace-tabs");
+  if (tabsEl) tabsEl.innerHTML = "";
   closeModal();
 }
 
@@ -3809,6 +3960,33 @@ function bindNav() {
   });
   const toggle = $("menu-toggle");
   if (toggle) toggle.addEventListener("click", () => $("sidebar").classList.toggle("open"));
+  const tabsEl = $("workspace-tabs");
+  if (tabsEl) {
+    tabsEl.addEventListener("click", (event) => {
+      const closeBtn = event.target.closest("[data-close-tab]");
+      if (closeBtn) {
+        event.stopPropagation();
+        closeTab(closeBtn.dataset.closeTab);
+        return;
+      }
+      const tabEl = event.target.closest("[data-tab-key]");
+      if (tabEl) {
+        activateTab(tabEl.dataset.tabKey);
+      }
+    });
+    tabsEl.addEventListener("mousedown", (event) => {
+      if (event.button === 1 && event.target.closest("[data-tab-key]")) {
+        event.preventDefault();
+      }
+    });
+    tabsEl.addEventListener("auxclick", (event) => {
+      if (event.button !== 1) return;
+      const tabEl = event.target.closest("[data-tab-key]");
+      if (!tabEl) return;
+      event.preventDefault();
+      closeTab(tabEl.dataset.tabKey);
+    });
+  }
   initSidebarFlyout();
   bindRoot();
 }

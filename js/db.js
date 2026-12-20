@@ -12,7 +12,7 @@ import {
   startAfter,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
-import { COLLECTIONS, DEFAULT_POSTS, DEFAULT_WARRANTY_TEXT } from "./defaults.js?v=20261221-0045";
+import { COLLECTIONS, DEFAULT_POSTS, DEFAULT_WARRANTY_TEXT } from "./defaults.js?v=20261221-0105";
 
 let db = null;
 let currentUid = null;

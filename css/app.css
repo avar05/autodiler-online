@@ -962,3 +962,148 @@ tr.row-context-open {
 .report-expenses-card {
   margin-top: 18px;
 }
+
+/* === AutoDealer-style Top MDI Workspace Tab Bar === */
+.workspace-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 6px 10px 0;
+  background: #e5ebf2;
+  border-bottom: 1px solid #cfd8e3;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+  min-height: 40px;
+  user-select: none;
+  -webkit-overflow-scrolling: touch;
+}
+.workspace-tabs::-webkit-scrollbar { height: 4px; }
+.workspace-tabs::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+.workspace-tabs::-webkit-scrollbar-track { background: transparent; }
+
+.workspace-tab {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  min-width: 96px;
+  max-width: 240px;
+  padding: 0 6px 0 11px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #475569;
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.workspace-tab:not(.active)::after {
+  content: "";
+  position: absolute;
+  right: -2px;
+  top: 8px;
+  bottom: 8px;
+  width: 1px;
+  background: #c5d0de;
+  pointer-events: none;
+}
+.workspace-tab:hover::after,
+.workspace-tab.active::after,
+.workspace-tab:last-child::after,
+.workspace-tab:has(+ .workspace-tab.active)::after {
+  display: none;
+}
+.workspace-tab:not(.active):hover {
+  background: #f3f6fa;
+  color: #0f172a;
+}
+.workspace-tab.active {
+  background: #ffffff;
+  color: #0f172a;
+  font-weight: 600;
+  border-color: #cfd8e3;
+  border-top: 2px solid #2563eb;
+  border-bottom: 1px solid #ffffff;
+  margin-bottom: -1px;
+  z-index: 2;
+  box-shadow: 0 -1px 3px rgba(15, 23, 42, 0.04);
+}
+.workspace-tab-icon {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #64748b;
+}
+.workspace-tab.active .workspace-tab-icon {
+  color: #2563eb;
+}
+.workspace-tab-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-tab-draft-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f59e0b;
+}
+.workspace-tab-close {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+  padding: 0;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.workspace-tab-close:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+.workspace-tab.active .workspace-tab-close:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+@media (max-width: 768px) {
+  .workspace-tabs {
+    padding: 4px 6px 0;
+    min-height: 36px;
+  }
+  .workspace-tab {
+    height: 32px;
+    min-width: 82px;
+    max-width: 185px;
+    padding: 0 5px 0 9px;
+    font-size: 12.5px;
+    gap: 5px;
+  }
+}
+@media print {
+  .workspace-tabs {
+    display: none !important;
+  }
+}
