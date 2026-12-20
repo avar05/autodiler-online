@@ -29,4 +29,4 @@ window.FIREBASE_CONFIG = {
  * Пока строка пустая, вкладка «Телефон» покажет понятное уведомление.
  * Инструкция: PHONE_AUTH_SETUP.md
  */
-window.PHONE_AUTH_API_URL = "";
+window.PHONE_AUTH_API_URL = "https://avtomaster-auth-api.vercel.app";
