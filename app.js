@@ -16,6 +16,9 @@ import { startShop, stopShop } from "./js/shop.js";
 
 const LEGACY_KEYS = ["ad_users", "ad_current"];
 const ACTION_CODE_SETTINGS = { url: "https://avtomaster-online.web.app/" };
+const PENDING_RESET_KEY = "amo_pending_password_reset";
+const PHONE_FLOW_KEY = "amo_phone_auth_flow";
+const PHONE_FLOW_TTL_MS = 10 * 60 * 1000;
 
 const ERROR_MESSAGES = {
   "auth/email-already-in-use": "Этот email уже зарегистрирован. Войдите или восстановите пароль.",
@@ -61,6 +64,63 @@ let phoneAuthChallenge = "";
 let phoneAuthPhone = "";
 let phoneAuthBotUrl = "";
 let phoneChannels = { telegram: false, sms: false, firebaseAdmin: false };
+let pendingPasswordReset = false;
+let setPasswordAutoCloseTimer = null;
+
+function isPendingPasswordReset() {
+  if (pendingPasswordReset) return true;
+  try {
+    return sessionStorage.getItem(PENDING_RESET_KEY) === "1";
+  } catch (e) {
+    return false;
+  }
+}
+
+function setPendingPasswordReset(active) {
+  pendingPasswordReset = !!active;
+  try {
+    if (pendingPasswordReset) sessionStorage.setItem(PENDING_RESET_KEY, "1");
+    else sessionStorage.removeItem(PENDING_RESET_KEY);
+  } catch (e) { /* sessionStorage unavailable */ }
+}
+
+function savePhoneFlow() {
+  try {
+    sessionStorage.setItem(PHONE_FLOW_KEY, JSON.stringify({
+      channel: phoneAuthChannel,
+      challenge: phoneAuthChallenge,
+      phone: phoneAuthPhone,
+      botUrl: phoneAuthBotUrl,
+      ts: Date.now()
+    }));
+  } catch (e) { /* sessionStorage unavailable */ }
+}
+
+function clearPhoneFlow() {
+  try {
+    sessionStorage.removeItem(PHONE_FLOW_KEY);
+  } catch (e) { /* sessionStorage unavailable */ }
+}
+
+function restorePhoneFlow() {
+  try {
+    const raw = sessionStorage.getItem(PHONE_FLOW_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !parsed.phone || !parsed.channel || (Date.now() - (parsed.ts || 0)) > PHONE_FLOW_TTL_MS) {
+      clearPhoneFlow();
+      return false;
+    }
+    phoneAuthChannel = String(parsed.channel);
+    phoneAuthChallenge = String(parsed.challenge || "");
+    phoneAuthPhone = String(parsed.phone);
+    phoneAuthBotUrl = String(parsed.botUrl || "");
+    return true;
+  } catch (e) {
+    clearPhoneFlow();
+    return false;
+  }
+}
 
 function $(id) {
   return document.getElementById(id);
@@ -146,6 +206,7 @@ function verificationLabel(user) {
 
 function enterApp(user) {
   currentUser = user;
+  clearPhoneFlow();
   showAppScreen();
   document.body.classList.add("app-visible");
   $("current-user").textContent = "(" + displayName(user) + ")";
@@ -155,6 +216,9 @@ function enterApp(user) {
     status.className = "verify-status " + (user.email && !user.emailVerified ? "bad" : "ok");
   }
   if (db) startShop(user, db);
+  if (isPendingPasswordReset()) {
+    openSetPasswordModal(user);
+  }
 }
 
 function escapeHtml(value) {
@@ -165,7 +229,30 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;");
 }
 
+function updatePhoneFormMode() {
+  const resetting = isPendingPasswordReset();
+  const title = $("phone-form-title");
+  const subtitle = $("phone-form-subtitle");
+  const nameInput = $("phone-name");
+  const smsBtn = $("phone-sms-btn");
+  const codeBtn = $("code-btn");
+  if (title) title.textContent = resetting ? "Сброс пароля через Telegram" : "Вход по телефону";
+  if (subtitle) {
+    subtitle.textContent = resetting
+      ? "Подтвердите номер +7 в Telegram-боте, чтобы задать новый пароль"
+      : "Регистрация и вход по номеру +7";
+  }
+  if (nameInput) nameInput.style.display = resetting ? "none" : "";
+  if (smsBtn) smsBtn.style.display = resetting ? "none" : "";
+  if (codeBtn && !codeBtn.disabled) {
+    codeBtn.textContent = resetting ? "Подтвердить и задать пароль" : "Войти";
+  }
+}
+
 function showLogin() {
+  setPendingPasswordReset(false);
+  clearPhoneFlow();
+  updatePhoneFormMode();
   hideAuthForms();
   $("login-form").style.display = "block";
   showMessage("login-error", "");
@@ -173,6 +260,9 @@ function showLogin() {
 }
 
 function showRegister() {
+  setPendingPasswordReset(false);
+  clearPhoneFlow();
+  updatePhoneFormMode();
   hideAuthForms();
   $("register-form").style.display = "block";
   showMessage("reg-error", "");
@@ -236,6 +326,7 @@ async function refreshPhoneChannels() {
 }
 
 async function showPhone() {
+  updatePhoneFormMode();
   hideAuthForms();
   $("phone-form").style.display = "block";
   showMessage("phone-error", "");
@@ -243,7 +334,13 @@ async function showPhone() {
   await refreshPhoneChannels();
 }
 
+async function startTelegramPasswordReset() {
+  setPendingPasswordReset(true);
+  await showPhone();
+}
+
 function showPhoneCode() {
+  updatePhoneFormMode();
   hideAuthForms();
   $("phone-code-form").style.display = "block";
   showMessage("code-error", "");
@@ -347,6 +444,142 @@ function phoneAuthError(error) {
   return russianError(error);
 }
 
+async function setAccountPassword({ password, email }) {
+  if (!auth || !auth.currentUser) {
+    const error = new Error("Not authenticated");
+    error.publicMessage = "Требуется вход в аккаунт. Войдите и попробуйте снова.";
+    throw error;
+  }
+  const base = phoneAuthBase();
+  if (!base) {
+    const error = new Error("PHONE_AUTH_API_URL is empty");
+    error.publicMessage = "Сервер авторизации не подключён. Укажите PHONE_AUTH_API_URL в firebase-config.js.";
+    throw error;
+  }
+  const idToken = await auth.currentUser.getIdToken(true);
+  let response;
+  try {
+    response = await fetch(base + "/api/auth/set-password", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + idToken
+      },
+      body: JSON.stringify({
+        password,
+        email: email || undefined
+      })
+    });
+  } catch (e) {
+    const error = new Error("Set password network error");
+    error.publicMessage = "Нет соединения с сервером. Проверьте интернет и попробуйте снова.";
+    throw error;
+  }
+  let data = {};
+  try {
+    data = await response.json();
+  } catch (e) {
+    data = {};
+  }
+  if (!response.ok) {
+    const error = new Error(data.error || "Set password failed");
+    error.publicMessage = data.error || "Не удалось обновить пароль.";
+    throw error;
+  }
+  try {
+    await auth.currentUser.reload();
+    currentUser = auth.currentUser;
+    if ($("current-user")) {
+      $("current-user").textContent = "(" + displayName(currentUser) + ")";
+    }
+  } catch (e) { /* reload is best-effort */ }
+  return data;
+}
+
+function openSetPasswordModal(user) {
+  const modal = $("set-password-modal");
+  if (!modal) return;
+  if (setPasswordAutoCloseTimer) {
+    clearTimeout(setPasswordAutoCloseTimer);
+    setPasswordAutoCloseTimer = null;
+  }
+  const subtitle = $("set-password-subtitle");
+  const emailWrap = $("set-password-email-wrap");
+  const emailInput = $("set-password-email");
+  if (user && user.email) {
+    if (subtitle) {
+      subtitle.innerHTML = "Аккаунт: <strong>" + escapeHtml(user.email) + "</strong>. Введите новый пароль для входа по почте.";
+    }
+    if (emailWrap) emailWrap.style.display = "none";
+    if (emailInput) emailInput.value = "";
+  } else {
+    if (subtitle) {
+      subtitle.textContent = "Укажите email и задайте новый пароль для входа по почте и паролю.";
+    }
+    if (emailWrap) emailWrap.style.display = "block";
+    if (emailInput) emailInput.value = "";
+  }
+  if ($("set-password-new")) $("set-password-new").value = "";
+  if ($("set-password-confirm")) $("set-password-confirm").value = "";
+  showMessage("set-password-error", "");
+  showMessage("set-password-ok", "");
+  modal.style.display = "flex";
+}
+
+function closeSetPasswordModal() {
+  if (setPasswordAutoCloseTimer) {
+    clearTimeout(setPasswordAutoCloseTimer);
+    setPasswordAutoCloseTimer = null;
+  }
+  setPendingPasswordReset(false);
+  const modal = $("set-password-modal");
+  if (modal) modal.style.display = "none";
+}
+
+async function doSaveResetPassword() {
+  const btn = $("set-password-save-btn");
+  const newPass = ($("set-password-new") && $("set-password-new").value) || "";
+  const confirmPass = ($("set-password-confirm") && $("set-password-confirm").value) || "";
+  const emailWrap = $("set-password-email-wrap");
+  const needsEmail = emailWrap && emailWrap.style.display !== "none";
+  const email = needsEmail && $("set-password-email") ? $("set-password-email").value.trim() : "";
+  showMessage("set-password-error", "");
+  showMessage("set-password-ok", "");
+  if (needsEmail && !email) {
+    showMessage("set-password-error", "Укажите email, чтобы входить по почте и паролю.");
+    return;
+  }
+  if (!newPass.trim()) {
+    showMessage("set-password-error", "Введите новый пароль.");
+    return;
+  }
+  if (newPass.length < 6) {
+    showMessage("set-password-error", "Пароль должен содержать не меньше 6 символов.");
+    return;
+  }
+  if (newPass.length > 128) {
+    showMessage("set-password-error", "Пароль слишком длинный (максимум 128 символов).");
+    return;
+  }
+  if (newPass !== confirmPass) {
+    showMessage("set-password-error", "Пароли не совпадают.");
+    return;
+  }
+  setBusy(btn, true);
+  try {
+    await setAccountPassword({ password: newPass, email });
+    setPendingPasswordReset(false);
+    showMessage("set-password-ok", "Пароль успешно изменён! Открываем программу…", "ok");
+    setPasswordAutoCloseTimer = setTimeout(() => {
+      closeSetPasswordModal();
+    }, 1200);
+  } catch (error) {
+    showMessage("set-password-error", phoneAuthError(error));
+  } finally {
+    setBusy(btn, false, "Сохранить новый пароль");
+  }
+}
+
 async function doRegister() {
   const email = $("reg-email").value.trim();
   const pass = $("reg-pass").value;
@@ -408,7 +641,7 @@ async function doLogin() {
   } catch (error) {
     showMessage("login-error", russianError(error));
   } finally {
-    setBusy(btn, false, "Войти");
+    setBusy(btn, false, isPendingPasswordReset() ? "Подтвердить и задать пароль" : "Войти");
   }
 }
 
@@ -488,6 +721,7 @@ function preparePhoneCodeScreen(phone, channel) {
     hint.textContent = "Введите 6 цифр из SMS. Код действует 5 минут.";
     if (openBot) openBot.style.display = "none";
   }
+  savePhoneFlow();
   showPhoneCode();
 }
 
@@ -604,6 +838,9 @@ async function logout() {
   phoneAuthChallenge = "";
   phoneAuthPhone = "";
   phoneAuthBotUrl = "";
+  setPendingPasswordReset(false);
+  clearPhoneFlow();
+  closeSetPasswordModal();
   showAuthScreen();
   showLogin();
 }
@@ -612,6 +849,11 @@ function bindUi() {
   $("login-btn").addEventListener("click", doLogin);
   $("reg-btn").addEventListener("click", doRegister);
   $("reset-btn").addEventListener("click", doReset);
+  $("reset-via-telegram-btn").addEventListener("click", startTelegramPasswordReset);
+  $("set-password-save-btn").addEventListener("click", doSaveResetPassword);
+  $("set-password-skip-btn").addEventListener("click", closeSetPasswordModal);
+  $("set-password-close").addEventListener("click", closeSetPasswordModal);
+  $("set-password-confirm").addEventListener("keydown", (e) => { if (e.key === "Enter") doSaveResetPassword(); });
   $("resend-verify-btn").addEventListener("click", doResendVerification);
   $("check-verify-btn").addEventListener("click", doCheckVerification);
   $("phone-telegram-btn").addEventListener("click", doSendTelegramCode);
@@ -624,17 +866,18 @@ function bindUi() {
   $("show-login-from-reg").addEventListener("click", showLogin);
   $("show-reset").addEventListener("click", showReset);
   $("show-login-from-reset").addEventListener("click", showLogin);
-  $("show-phone").addEventListener("click", showPhone);
+  $("show-phone").addEventListener("click", () => { setPendingPasswordReset(false); showPhone(); });
   $("show-login-from-phone").addEventListener("click", showLogin);
   $("show-phone-from-code").addEventListener("click", () => {
     phoneAuthChannel = "";
     phoneAuthChallenge = "";
+    clearPhoneFlow();
     showPhone();
   });
   $("phone-open-bot").addEventListener("click", () => {
     if (phoneAuthBotUrl) window.open(phoneAuthBotUrl, "_blank", "noopener");
   });
-  $("show-phone-from-login").addEventListener("click", showPhone);
+  $("show-phone-from-login").addEventListener("click", () => { setPendingPasswordReset(false); showPhone(); });
   $("show-email-from-phone").addEventListener("click", showLogin);
   $("email-tab-login").addEventListener("click", showLogin);
 
@@ -681,7 +924,13 @@ function handleAuthState(user) {
 async function initFirebase() {
   clearLegacyAuth();
   bindUi();
-  showLogin();
+  if (restorePhoneFlow()) {
+    preparePhoneCodeScreen(phoneAuthPhone, phoneAuthChannel);
+  } else if (isPendingPasswordReset()) {
+    showPhone();
+  } else {
+    showLogin();
+  }
 
   const cfg = window.FIREBASE_CONFIG;
   if (!isFirebaseConfigured(cfg)) {
@@ -705,7 +954,8 @@ async function initFirebase() {
 }
 
 window.AutodilerAuth = {
-  getCurrentUser: () => currentUser
+  getCurrentUser: () => currentUser,
+  setPassword: setAccountPassword
 };
 
 initFirebase();

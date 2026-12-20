@@ -44,9 +44,11 @@
 
   <div class="auth-box" id="reset-form" style="display:none;">
     <h1>Сброс пароля</h1>
-    <p>Укажите email — мы отправим ссылку для нового пароля</p>
+    <p>Подтвердите номер в Telegram-боте и сразу задайте новый пароль</p>
+    <button type="button" class="btn-telegram" id="reset-via-telegram-btn">Сбросить пароль через Telegram</button>
+    <div class="auth-divider"><span>или по email</span></div>
     <input type="email" id="reset-email" placeholder="Email" autocomplete="email">
-    <button type="button" id="reset-btn">Отправить письмо</button>
+    <button type="button" class="btn-secondary" id="reset-btn">Отправить письмо</button>
     <div class="auth-error" id="reset-error"></div>
     <div class="auth-ok" id="reset-ok"></div>
     <div class="link" id="show-login-from-reset">Вернуться ко входу</div>
@@ -64,8 +66,8 @@
   </div>
 
   <div class="auth-box" id="phone-form" style="display:none;">
-    <h1>Вход по телефону</h1>
-    <p>Регистрация и вход по номеру +7</p>
+    <h1 id="phone-form-title">Вход по телефону</h1>
+    <p id="phone-form-subtitle">Регистрация и вход по номеру +7</p>
     <div class="auth-switch">
       <button type="button" id="show-email-from-phone">Email</button>
       <button type="button" class="active" id="phone-tab-phone">Телефон</button>
@@ -130,6 +132,28 @@
     </header>
     <div class="content">
       <div id="page-root"></div>
+    </div>
+  </div>
+</div>
+<div id="set-password-modal" class="modal-root" style="display:none;">
+  <div class="modal set-password-modal">
+    <div class="modal-head">
+      <strong>Задайте новый пароль</strong>
+      <button type="button" class="icon-btn" id="set-password-close" aria-label="Закрыть">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="muted" id="set-password-subtitle" style="margin-bottom:12px;"></p>
+      <div id="set-password-email-wrap" style="display:none;margin-bottom:10px;">
+        <label class="field"><span>Email для входа</span><input type="email" id="set-password-email" placeholder="name@example.ru" autocomplete="email"></label>
+      </div>
+      <label class="field" style="margin-bottom:10px;"><span>Новый пароль (не меньше 6 символов)</span><input type="password" id="set-password-new" placeholder="Минимум 6 символов" autocomplete="new-password"></label>
+      <label class="field" style="margin-bottom:10px;"><span>Повторите пароль</span><input type="password" id="set-password-confirm" placeholder="Повторите новый пароль" autocomplete="new-password"></label>
+      <div class="auth-error" id="set-password-error"></div>
+      <div class="auth-ok" id="set-password-ok"></div>
+      <div class="toolbar" style="margin-top:14px;margin-bottom:0;">
+        <button type="button" class="btn" id="set-password-save-btn">Сохранить новый пароль</button>
+        <button type="button" class="btn btn-secondary" id="set-password-skip-btn">Пропустить</button>
+      </div>
     </div>
   </div>
 </div>

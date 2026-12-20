@@ -613,15 +613,29 @@ function renderReportTable() {
 
 function renderManage() {
   const user = state.user || {};
+  const emailHint = user.email
+    ? "Обновите пароль для входа по почте <strong>" + escapeHtml(user.email) + "</strong>."
+    : "Укажите email и задайте пароль, чтобы входить по почте и паролю.";
   return (
     '<h1 class="page-title">Управление</h1>' +
     '<div class="card" id="manage-account">' +
       "<p><strong>Текущий пользователь</strong></p>" +
       "<p>UID: " + escapeHtml(user.uid || "") + "</p>" +
-      "<p>Email: " + escapeHtml(user.email || "—") + "</p>" +
+      '<p>Email: <span id="manage-account-email">' + escapeHtml(user.email || "—") + "</span></p>" +
       "<p>Телефон: " + escapeHtml(user.phoneNumber || "—") + "</p>" +
       "<p>Клиентов: " + state.clients.length + ", заказ-нарядов: " + state.workOrders.length + ", запчастей: " + state.partsCatalog.length + ".</p>" +
       "<p>Бизнес-данные хранятся в Cloud Firestore.</p>" +
+    "</div>" +
+    '<div class="card" id="manage-security" style="margin:14px 0;">' +
+      "<p><strong>Безопасность и пароль</strong></p>" +
+      '<p class="muted" style="margin:6px 0 12px;">' + emailHint + "</p>" +
+      (user.email ? "" : '<div style="margin-bottom:10px;">' + field("Email для входа", '<input type="email" id="settings-password-email" placeholder="name@example.ru" autocomplete="email">') + "</div>") +
+      '<div class="grid-2">' +
+        field("Новый пароль (от 6 символов)", '<input type="password" id="settings-new-password" placeholder="Минимум 6 символов" autocomplete="new-password">') +
+        field("Повторите пароль", '<input type="password" id="settings-confirm-password" placeholder="Повторите новый пароль" autocomplete="new-password">') +
+      "</div>" +
+      '<div id="settings-password-msg" class="auth-error" style="margin-top:8px;display:none;"></div>' +
+      '<div class="toolbar" style="margin-top:12px;margin-bottom:0;"><button type="button" class="btn" id="settings-save-password-btn" data-action="save-password">Сохранить пароль</button></div>' +
     "</div>" +
     field("Гарантийные обязательства по умолчанию", '<textarea id="settings-warranty" style="min-height:220px">' + escapeHtml(state.warranty.text || "") + "</textarea>") +
     '<div class="toolbar"><button class="btn" data-action="save-warranty-settings">Сохранить шаблон гарантии</button></div>'
@@ -842,6 +856,67 @@ function bindRoot() {
         const text = $("settings-warranty").value;
         await saveDoc("settings", "warranty", { text, months: 6, rubberMonths: 2 });
         toast("Шаблон гарантии сохранён");
+      } else if (action === "save-password") {
+        const msgEl = $("settings-password-msg");
+        const setMsg = (text, ok) => {
+          if (!msgEl) return;
+          msgEl.textContent = text || "";
+          msgEl.style.display = text ? "block" : "none";
+          msgEl.className = ok ? "auth-ok" : "auth-error";
+        };
+        setMsg("", false);
+        const newPass = ($("settings-new-password") && $("settings-new-password").value) || "";
+        const confirmPass = ($("settings-confirm-password") && $("settings-confirm-password").value) || "";
+        const emailInput = $("settings-password-email");
+        const email = emailInput ? emailInput.value.trim() : "";
+        if (!state.user || !state.user.email) {
+          if (!email) {
+            setMsg("Укажите email, чтобы входить по почте и паролю.", false);
+            return;
+          }
+        }
+        if (!newPass.trim()) {
+          setMsg("Введите новый пароль.", false);
+          return;
+        }
+        if (newPass.length < 6) {
+          setMsg("Пароль должен содержать не меньше 6 символов.", false);
+          return;
+        }
+        if (newPass.length > 128) {
+          setMsg("Пароль слишком длинный (максимум 128 символов).", false);
+          return;
+        }
+        if (newPass !== confirmPass) {
+          setMsg("Пароли не совпадают.", false);
+          return;
+        }
+        if (!window.AutodilerAuth || typeof window.AutodilerAuth.setPassword !== "function") {
+          setMsg("Функция смены пароля недоступна. Обновите страницу.", false);
+          return;
+        }
+        btn.disabled = true;
+        const prevText = btn.textContent;
+        btn.textContent = "Сохранение…";
+        try {
+          const result = await window.AutodilerAuth.setPassword({ password: newPass, email });
+          if (window.AutodilerAuth.getCurrentUser) {
+            const refreshed = window.AutodilerAuth.getCurrentUser();
+            if (refreshed) state.user = refreshed;
+          }
+          if ($("settings-new-password")) $("settings-new-password").value = "";
+          if ($("settings-confirm-password")) $("settings-confirm-password").value = "";
+          if (result && result.email && $("manage-account-email")) {
+            $("manage-account-email").textContent = result.email;
+          }
+          setMsg("Пароль обновлён! Теперь можно входить по почте и новому паролю.", true);
+          toast("Пароль обновлён!");
+        } catch (err) {
+          setMsg((err && (err.publicMessage || err.message)) || "Не удалось обновить пароль.", false);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = prevText;
+        }
       }
     } catch (error) {
       console.error(error);
