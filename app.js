@@ -12,7 +12,7 @@ import {
   browserLocalPersistence
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
-import { startShop, stopShop } from "./js/shop.js";
+import { startShop, stopShop } from "./js/shop.js?v=20261220-2315";
 
 const LEGACY_KEYS = ["ad_users", "ad_current"];
 const ACTION_CODE_SETTINGS = { url: "https://avtomaster-online.web.app/" };

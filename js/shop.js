@@ -1,17 +1,17 @@
-import { COLLECTIONS, DEFAULT_POSTS, DEFAULT_WARRANTY_TEXT } from "./defaults.js";
+import { COLLECTIONS, DEFAULT_POSTS, DEFAULT_WARRANTY_TEXT } from "./defaults.js?v=20261220-2315";
 import {
   initDb, stopDb, listenCollection, listenDoc, saveDoc, removeDoc, ensureSeedData, newId
-} from "./db.js";
+} from "./db.js?v=20261220-2315";
 import {
   escapeHtml, formatMoney, formatDate, toast, carLabel, matchesQuery, paginate, pagerHtml,
   downloadCsv, downloadExcel, statusClass, openModal, closeModal, field
-} from "./ui.js";
-import { printOrder } from "./print.js";
+} from "./ui.js?v=20261220-2315";
+import { printOrder } from "./print.js?v=20261220-2315";
 import {
   getMakeOptions, getModelOptions, getTransmissionOptions, getYearOptions, getColorOptions,
   decodeVin, decodeVinOffline, validateVin, normalizeVin
-} from "./car-catalog.js";
-import { attachCombobox, closeCombobox, initComboboxGlobals } from "./combobox.js";
+} from "./car-catalog.js?v=20261220-2315";
+import { attachCombobox, closeCombobox, initComboboxGlobals } from "./combobox.js?v=20261220-2315";
 
 const calc = window.AmoCalc;
 
