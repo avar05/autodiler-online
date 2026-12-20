@@ -669,6 +669,8 @@ function handleAuthState(user) {
     return;
   }
   if (user.email && !user.emailVerified) {
+    currentUser = null;
+    stopShop();
     showVerify(user);
     return;
   }

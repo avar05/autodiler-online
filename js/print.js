@@ -14,9 +14,12 @@ export function buildPrintHtml(kind, order, extras) {
   const payments = (extras && extras.payments) || [];
   const totals = calc.orderTotals(order, payments);
   const warrantyText = (order && order.warrantyText) || (extras && extras.warrantyText) || "";
+  const enterpriseTitle =
+    (order && order.enterprise) ||
+    (extras && Array.isArray(extras.enterprises) && extras.enterprises.length ? extras.enterprises.join(" / ") : "");
   const header =
     "<h1>АвтоМастер Онлайн</h1>" +
-    "<p>ИП Исаев Магомед Исаевич / Akpp-one</p>";
+    (enterpriseTitle ? "<p>" + escapeHtml(enterpriseTitle) + "</p>" : "");
   if (kind === "warranty") {
     return (
       '<div class="print-sheet">' + header +

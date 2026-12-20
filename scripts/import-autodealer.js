@@ -13,9 +13,10 @@ function printHelp() {
 
 Использование:
   node scripts/import-autodealer.js --dir /workspace/autodealer-export --dry-run
-  node scripts/import-autodealer.js --dir /workspace/autodealer-export --service-account ./sa.json
+  node scripts/import-autodealer.js --uid <firebase-uid> --dir /workspace/autodealer-export --service-account ./sa.json
 
 Параметры:
+  --uid <firebase-uid>         UID пользователя Firebase (обязательно без --dry-run; запись в users/{uid}/...)
   --dir <path>                 Каталог с выгрузкой (по умолчанию /workspace/autodealer-export)
   --service-account <path>     JSON ключ сервисного аккаунта
   --dry-run                    Только разобрать файлы и показать сводку
@@ -35,6 +36,7 @@ function printHelp() {
 
 function parseArgs(argv) {
   const args = {
+    uid: "",
     dir: "/workspace/autodealer-export",
     serviceAccount: "",
     dryRun: false,
@@ -46,6 +48,7 @@ function parseArgs(argv) {
     if (token === "--help" || token === "-h") args.help = true;
     else if (token === "--dry-run") args.dryRun = true;
     else if (token === "--include-undated") args.includeUndated = true;
+    else if (token === "--uid") args.uid = String(argv[++i] || "").trim();
     else if (token === "--dir") args.dir = argv[++i];
     else if (token === "--service-account") args.serviceAccount = argv[++i];
     else throw new Error("Неизвестный параметр: " + token);
@@ -99,8 +102,20 @@ function chunk(list, size) {
   return out;
 }
 
-async function writeCollection(db, name, docs) {
+function validateUid(uid) {
+  const value = String(uid || "").trim();
+  if (!value) {
+    throw new Error("Укажите --uid <firebase-uid> для записи в users/{uid}/...");
+  }
+  if (value.includes("/")) {
+    throw new Error("Некорректный --uid: не должен содержать '/'");
+  }
+  return value;
+}
+
+async function writeCollection(db, uid, name, docs) {
   const { FieldValue } = require("firebase-admin/firestore");
+  const colRef = db.collection("users").doc(uid).collection(name);
   let written = 0;
   for (const group of chunk(docs, BATCH_SIZE)) {
     const batch = db.batch();
@@ -110,7 +125,7 @@ async function writeCollection(db, name, docs) {
       delete payload.id;
       delete payload.detailPayments;
       payload.updatedAt = FieldValue.serverTimestamp();
-      batch.set(db.collection(name).doc(id), payload, { merge: true });
+      batch.set(colRef.doc(id), payload, { merge: true });
     });
     await batch.commit();
     written += group.length;
@@ -182,6 +197,7 @@ async function main() {
     return;
   }
 
+  const uid = validateUid(args.uid);
   const serviceAccount = loadServiceAccount(args);
   if (!serviceAccount) {
     throw new Error("Нужен GOOGLE_APPLICATION_CREDENTIALS, FIREBASE_SERVICE_ACCOUNT_JSON или --service-account <path>.");
@@ -203,22 +219,23 @@ async function main() {
     });
   }
   const db = getFirestore();
+  const userRoot = db.collection("users").doc(uid);
   const written = {
-    clients: await writeCollection(db, "clients", data.clients),
-    partsCatalog: await writeCollection(db, "partsCatalog", data.parts),
-    worksCatalog: await writeCollection(db, "worksCatalog", data.works),
-    workOrders: await writeCollection(db, "workOrders", data.orders),
-    payments: await writeCollection(db, "payments", data.payments),
-    employees: await writeCollection(db, "employees", data.employees)
+    clients: await writeCollection(db, uid, "clients", data.clients),
+    partsCatalog: await writeCollection(db, uid, "partsCatalog", data.parts),
+    worksCatalog: await writeCollection(db, uid, "worksCatalog", data.works),
+    workOrders: await writeCollection(db, uid, "workOrders", data.orders),
+    payments: await writeCollection(db, uid, "payments", data.payments),
+    employees: await writeCollection(db, uid, "employees", data.employees)
   };
-  await db.collection("settings").doc("warranty").set(Object.assign({}, data.warranty, { id: "warranty" }), { merge: true });
-  await db.collection("settings").doc("app").set({
+  await userRoot.collection("settings").doc("warranty").set(Object.assign({}, data.warranty, { id: "warranty" }), { merge: true });
+  await userRoot.collection("settings").doc("app").set({
     enterprises: ["ИП Исаев Магомед Исаевич", "Akpp-one"],
     posts: [{ id: "post-1", name: "Пост 1 — Слесарные работы" }],
     nextOrderSeq: Math.max(0, ...data.orders.map((order) => Number(String(order.number).replace(/\D/g, "")) || 0)) + 1,
     updatedAt: new Date().toISOString()
   }, { merge: true });
-  console.log("Записано:", written);
+  console.log("Записано в users/" + uid + ":", written);
 }
 
 if (require.main === module) {
@@ -228,4 +245,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseArgs, loadExport, findFile, readSheetRows };
+module.exports = { parseArgs, validateUid, loadExport, findFile, readSheetRows };

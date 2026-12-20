@@ -106,3 +106,16 @@ describe("import parser", () => {
     assert.match(warranty.text, /Гарантия 6 МЕС/);
   });
 });
+
+describe("import CLI arguments", () => {
+  const cli = require("../scripts/import-autodealer");
+
+  it("parses --uid flag and validates non-empty uid without slashes", () => {
+    const parsed = cli.parseArgs(["node", "scripts/import-autodealer.js", "--uid", "user123", "--dir", "/tmp/data"]);
+    assert.equal(parsed.uid, "user123");
+    assert.equal(parsed.dir, "/tmp/data");
+    assert.equal(cli.validateUid("user123"), "user123");
+    assert.throws(() => cli.validateUid(""), /--uid/);
+    assert.throws(() => cli.validateUid("a/b"), /--uid/);
+  });
+});

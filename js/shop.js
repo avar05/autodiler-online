@@ -1,4 +1,4 @@
-import { COLLECTIONS, DEFAULT_WARRANTY_TEXT } from "./defaults.js";
+import { COLLECTIONS, DEFAULT_POSTS, DEFAULT_WARRANTY_TEXT } from "./defaults.js";
 import {
   initDb, stopDb, listenCollection, listenDoc, saveDoc, removeDoc, ensureSeedData, newId
 } from "./db.js";
@@ -23,7 +23,7 @@ const state = {
   appointments: [],
   payments: [],
   warranty: { text: DEFAULT_WARRANTY_TEXT, months: 6, rubberMonths: 2 },
-  appSettings: { posts: [{ id: "post-1", name: "Пост 1 — Слесарные работы" }], enterprises: calc.ENTERPRISES, nextOrderSeq: 1 },
+  appSettings: { posts: DEFAULT_POSTS.slice(), enterprises: ["Основная организация"], nextOrderSeq: 1 },
   filters: {
     ordersQuery: "",
     ordersStatus: "",
@@ -52,6 +52,56 @@ const state = {
 };
 
 function $(id) { return document.getElementById(id); }
+
+let shopSessionId = 0;
+
+function enterprisesList() {
+  const list = state.appSettings && Array.isArray(state.appSettings.enterprises)
+    ? state.appSettings.enterprises.filter(Boolean)
+    : [];
+  return list.length ? list : ["Основная организация"];
+}
+
+function resetState() {
+  state.user = null;
+  state.page = "orders";
+  state.ready = false;
+  state.error = "";
+  state.clients = [];
+  state.workOrders = [];
+  state.worksCatalog = [];
+  state.partsCatalog = [];
+  state.employees = [];
+  state.appointments = [];
+  state.payments = [];
+  state.warranty = { text: DEFAULT_WARRANTY_TEXT, months: 6, rubberMonths: 2 };
+  state.appSettings = { posts: DEFAULT_POSTS.slice(), enterprises: ["Основная организация"], nextOrderSeq: 1 };
+  state.filters = {
+    ordersQuery: "",
+    ordersStatus: "",
+    ordersEnterprise: "",
+    ordersDebt: false,
+    ordersFrom: "",
+    ordersTo: "",
+    clientsQuery: "",
+    clientsPage: 1,
+    partsQuery: "",
+    partsPage: 1,
+    warrantyQuery: "",
+    reportFrom: "",
+    reportTo: "",
+    reportDrafts: true,
+    calendarView: "week",
+    calendarDate: calc.toIsoDate(new Date()),
+    moneyMonth: calc.monthKey(new Date())
+  };
+  state.selectedOrderId = null;
+  state.draftOrder = null;
+  state.selectedClientId = null;
+  state.orderTab = "info";
+  state.partsTab = "stock";
+  state.reportKind = "registry";
+}
 
 function paymentsFor(orderId) {
   return state.payments.filter((item) => item.workOrderId === orderId);
@@ -88,7 +138,7 @@ function emptyOrder() {
     acceptedAt: today,
     closedAt: "",
     status: "Новый",
-    enterprise: "ИП Исаев Магомед Исаевич",
+    enterprise: enterprisesList()[0],
     clientId: "",
     clientName: "",
     clientPhone: "",
@@ -200,7 +250,7 @@ function renderOrders() {
       '<input type="date" data-filter="ordersFrom" value="' + escapeHtml(state.filters.ordersFrom) + '">' +
       '<input type="date" data-filter="ordersTo" value="' + escapeHtml(state.filters.ordersTo) + '">' +
       '<select data-filter="ordersStatus"><option value="">Все статусы</option>' + calc.ORDER_STATUSES.map((item) => '<option ' + (state.filters.ordersStatus === item ? "selected" : "") + ">" + item + "</option>").join("") + "</select>" +
-      '<select data-filter="ordersEnterprise"><option value="">Все предприятия</option>' + calc.ENTERPRISES.map((item) => '<option ' + (state.filters.ordersEnterprise === item ? "selected" : "") + ">" + item + "</option>").join("") + "</select>" +
+      '<select data-filter="ordersEnterprise"><option value="">Все предприятия</option>' + enterprisesList().map((item) => '<option ' + (state.filters.ordersEnterprise === item ? "selected" : "") + ">" + escapeHtml(item) + "</option>").join("") + "</select>" +
       '<label><input type="checkbox" data-filter="ordersDebt" ' + (state.filters.ordersDebt ? "checked" : "") + "> Задолженность</label>" +
     "</div>" +
     '<div class="table-container"><table><thead><tr><th>№</th><th>Дата</th><th>Клиент</th><th>Автомобиль</th><th>Статус</th><th>Сумма</th><th>Баланс</th></tr></thead><tbody>' +
@@ -249,7 +299,7 @@ function renderOrderTab(order) {
       field("Статус", '<select data-order="status">' + calc.ORDER_STATUSES.map((item) => '<option ' + (order.status === item ? "selected" : "") + ">" + item + "</option>").join("") + "</select>") +
       field("Дата приёма", '<input type="date" data-order="acceptedAt" value="' + escapeHtml(order.acceptedAt || "") + '">') +
       field("Дата закрытия", '<input type="date" data-order="closedAt" value="' + escapeHtml(order.closedAt || "") + '">') +
-      field("Предприятие", '<select data-order="enterprise">' + calc.ENTERPRISES.map((item) => '<option ' + (order.enterprise === item ? "selected" : "") + ">" + item + "</option>").join("") + "</select>") +
+      field("Предприятие", '<select data-order="enterprise">' + Array.from(new Set(enterprisesList().concat(order.enterprise ? [order.enterprise] : []))).map((item) => '<option ' + (order.enterprise === item ? "selected" : "") + ">" + escapeHtml(item) + "</option>").join("") + "</select>") +
       field("Ответственный", '<select data-order="responsible"><option value="">—</option>' + state.employees.map((item) => '<option ' + (order.responsible === item.fullName ? "selected" : "") + ">" + escapeHtml(item.fullName) + "</option>").join("") + "</select>") +
     "</div>" +
     '<div class="toolbar" style="margin-top:10px"><input type="search" id="client-picker" placeholder="Найти клиента по имени или телефону" value="' + escapeHtml(order.clientName || "") + '"><button class="btn btn-secondary" data-action="quick-client">Быстро создать клиента</button></div>' +
@@ -739,7 +789,7 @@ function bindRoot() {
       } else if (action === "print-order") {
         const order = orderById(state.selectedOrderId);
         collectOrderFromDom(order);
-        printOrder(btn.dataset.kind, order, { payments: paymentsFor(order.id), warrantyText: state.warranty.text });
+        printOrder(btn.dataset.kind, order, { payments: paymentsFor(order.id), warrantyText: state.warranty.text, enterprises: enterprisesList() });
       } else if (action === "clients-page") {
         state.filters.clientsPage = Number(btn.dataset.page);
         render();
@@ -953,17 +1003,23 @@ function bindRoot() {
 }
 
 export async function startShop(user, firestore) {
+  const sessionId = ++shopSessionId;
   stopDb();
+  resetState();
+  if (!user || !user.uid) {
+    render();
+    return;
+  }
   state.user = user;
-  state.ready = false;
-  state.error = "";
-  initDb(firestore);
+  initDb(firestore, user.uid);
   bindNav();
   render();
   try {
     await ensureSeedData();
+    if (sessionId !== shopSessionId) return;
     let pending = COLLECTIONS.length + 2;
     const done = () => {
+      if (sessionId !== shopSessionId) return;
       pending -= 1;
       if (pending <= 0) {
         state.ready = true;
@@ -971,37 +1027,44 @@ export async function startShop(user, firestore) {
       }
     };
     const onError = (error) => {
+      if (sessionId !== shopSessionId) return;
       console.error(error);
       state.error = "Нет доступа к Cloud Firestore. Создайте базу в проекте avtomaster-online и опубликуйте firestore.rules. " + (error && error.message ? error.message : "");
       render();
     };
     COLLECTIONS.forEach((name) => {
       listenCollection(name, (rows) => {
+        if (sessionId !== shopSessionId) return;
         state[name] = rows;
         if (state.ready) render();
         else done();
       }, onError);
     });
     listenDoc("settings", "warranty", (doc) => {
+      if (sessionId !== shopSessionId) return;
       if (doc) state.warranty = doc;
       if (state.ready) render();
       else done();
     }, onError);
     listenDoc("settings", "app", (doc) => {
+      if (sessionId !== shopSessionId) return;
       if (doc) state.appSettings = Object.assign({}, state.appSettings, doc);
       if (state.ready) render();
       else done();
     }, onError);
   } catch (error) {
+    if (sessionId !== shopSessionId) return;
     state.error = "Не удалось открыть Cloud Firestore. " + (error.message || "");
     render();
   }
 }
 
 export function stopShop() {
+  shopSessionId += 1;
   stopDb();
-  state.ready = false;
-  state.user = null;
+  resetState();
+  const root = $("app-main");
+  if (root) root.innerHTML = "";
   closeModal();
 }
 
