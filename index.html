@@ -17,17 +17,17 @@
     <h1>АвтоМастер Онлайн</h1>
     <p>Вход в программу</p>
     <div class="auth-switch">
-      <button type="button" class="active" id="email-tab-login">Email</button>
+      <button type="button" class="active" id="email-tab-login">По паролю</button>
       <button type="button" id="show-phone-from-login">Телефон</button>
     </div>
-    <input type="email" id="login-email" placeholder="Email" autocomplete="username">
+    <input type="text" id="login-email" placeholder="Email или телефон (+7...)" autocomplete="username">
     <input type="password" id="login-pass" placeholder="Пароль" autocomplete="current-password">
     <button type="button" id="login-btn">Войти</button>
     <div class="auth-error" id="login-error"></div>
     <div class="auth-ok" id="login-ok"></div>
     <div class="link" id="show-reset">Забыли пароль?</div>
     <div class="link" id="show-register">Нет аккаунта? Зарегистрироваться</div>
-    <div class="link" id="show-phone">Войти по номеру телефона</div>
+    <div class="link" id="show-phone">Войти по коду (Telegram / SMS)</div>
   </div>
 
   <div class="auth-box" id="register-form" style="display:none;">
@@ -67,10 +67,14 @@
 
   <div class="auth-box" id="phone-form" style="display:none;">
     <h1 id="phone-form-title">Вход по телефону</h1>
-    <p id="phone-form-subtitle">Регистрация и вход по номеру +7</p>
+    <p id="phone-form-subtitle">Вход по номеру +7 — по паролю или по коду</p>
     <div class="auth-switch">
-      <button type="button" id="show-email-from-phone">Email</button>
+      <button type="button" id="show-email-from-phone">По паролю</button>
       <button type="button" class="active" id="phone-tab-phone">Телефон</button>
+    </div>
+    <div class="auth-subswitch" id="phone-mode-switch">
+      <button type="button" class="active" id="phone-mode-password-btn">По паролю</button>
+      <button type="button" id="phone-mode-code-btn">По коду (Telegram / SMS)</button>
     </div>
     <div class="auth-notice" id="phone-api-notice">
       Вход по телефону ещё не подключён. Укажите адрес сервера в <strong>PHONE_AUTH_API_URL</strong> в файле <strong>firebase-config.js</strong>.
@@ -80,9 +84,16 @@
       <div class="phone-prefix">+7</div>
       <input type="tel" id="phone-number" placeholder="900 123 45 67" inputmode="numeric" autocomplete="tel">
     </div>
-    <input type="text" id="phone-name" placeholder="Имя (необязательно)" autocomplete="name">
-    <button type="button" class="btn-telegram" id="phone-telegram-btn">Получить код в Telegram (бесплатно)</button>
-    <button type="button" class="btn-secondary" id="phone-sms-btn">Получить код по SMS</button>
+    <div id="phone-password-panel">
+      <input type="password" id="phone-pass" placeholder="Пароль" autocomplete="current-password">
+      <button type="button" id="phone-pass-btn">Войти</button>
+      <div class="link" id="show-reset-from-phone">Забыли пароль?</div>
+    </div>
+    <div id="phone-code-panel" style="display:none;">
+      <input type="text" id="phone-name" placeholder="Имя (необязательно)" autocomplete="name">
+      <button type="button" class="btn-telegram" id="phone-telegram-btn">Получить код в Telegram (бесплатно)</button>
+      <button type="button" class="btn-secondary" id="phone-sms-btn">Получить код по SMS</button>
+    </div>
     <div class="auth-error" id="phone-error"></div>
     <div class="auth-ok" id="phone-ok"></div>
     <div class="link" id="show-login-from-phone">Войти по email</div>

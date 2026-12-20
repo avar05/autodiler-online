@@ -149,13 +149,43 @@ describe("POST /api/auth/set-password", () => {
     assert.deepEqual(parseBody(res), { ok: true, email: "dsg-akpp@yandex.ru" });
   });
 
-  it("returns 400 when user has no email and none is provided", async () => {
+  it("assigns synthetic phone email when phone-only user sets password without email", async () => {
+    let capturedPayload = null;
     setFirebaseTestImpl({
       async verifyIdToken() {
         return { uid: "phone-only-uid" };
       },
       async getUserByUid() {
         return { uid: "phone-only-uid", phoneNumber: "+79939999381" };
+      },
+      async updateUserByUid(uid, payload) {
+        capturedPayload = payload;
+        return { uid, email: payload.email };
+      }
+    });
+
+    const res = mockRes();
+    await setPassword(mockReq({
+      headers: { authorization: "Bearer valid-id-token" },
+      body: { password: "NewPassword123!" }
+    }), res);
+
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(capturedPayload, {
+      password: "NewPassword123!",
+      email: "p79939999381@phone.avtomaster.local",
+      emailVerified: true
+    });
+    assert.deepEqual(parseBody(res), { ok: true, email: null });
+  });
+
+  it("returns 400 when user has neither email nor phone and no email is provided", async () => {
+    setFirebaseTestImpl({
+      async verifyIdToken() {
+        return { uid: "anon-uid" };
+      },
+      async getUserByUid() {
+        return { uid: "anon-uid" };
       }
     });
 

@@ -16,6 +16,9 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
 .auth-switch { display: flex; gap: 8px; margin-bottom: 16px; }
 .auth-switch button { flex: 1; margin-bottom: 0; background: #e2e8f0; color: #0f172a; }
 .auth-switch button.active { background: var(--accent); color: white; }
+.auth-subswitch { display: flex; gap: 4px; padding: 4px; background: #f1f5f9; border-radius: 10px; margin-bottom: 14px; }
+.auth-subswitch button { flex: 1; margin-bottom: 0; padding: 9px 8px; font-size: 13px; font-weight: 600; background: transparent; color: var(--muted); border-radius: 7px; line-height: 1.2; }
+.auth-subswitch button.active { background: white; color: var(--text); box-shadow: 0 1px 3px rgba(15,23,42,.1); }
 .btn-secondary { background: #e2e8f0 !important; color: #0f172a !important; }
 .btn-telegram { background: #229ed9 !important; line-height: 1.25; }
 .auth-divider { display: flex; align-items: center; gap: 10px; margin: 14px 0 12px; color: var(--muted); font-size: 13px; }

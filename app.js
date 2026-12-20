@@ -189,18 +189,31 @@ function clearLegacyAuth() {
   LEGACY_KEYS.forEach((key) => localStorage.removeItem(key));
 }
 
+const SYNTHETIC_PHONE_EMAIL_DOMAIN = "@phone.avtomaster.local";
+let phoneLoginMode = "password";
+
+function isSyntheticPhoneEmail(email) {
+  return typeof email === "string" && email.trim().toLowerCase().endsWith(SYNTHETIC_PHONE_EMAIL_DOMAIN);
+}
+
+function publicEmail(user) {
+  return user && user.email && !isSyntheticPhoneEmail(user.email) ? user.email : "";
+}
+
 function displayName(user) {
   if (!user) return "";
-  if (user.email) return user.email;
+  const email = publicEmail(user);
+  if (email) return email;
   if (user.phoneNumber) return user.phoneNumber;
   return user.uid;
 }
 
 function verificationLabel(user) {
   if (!user) return "";
-  if (user.phoneNumber && !user.email) return "телефон подтверждён";
-  if (user.emailVerified) return "email подтверждён";
-  if (user.email) return "email не подтверждён";
+  const email = publicEmail(user);
+  if (user.phoneNumber && !email) return "телефон подтверждён";
+  if (email && user.emailVerified) return "email подтверждён";
+  if (email) return "email не подтверждён";
   return "";
 }
 
@@ -212,8 +225,9 @@ function enterApp(user) {
   $("current-user").textContent = "(" + displayName(user) + ")";
   const status = $("verify-status");
   if (status) {
+    const email = publicEmail(user);
     status.textContent = verificationLabel(user);
-    status.className = "verify-status " + (user.email && !user.emailVerified ? "bad" : "ok");
+    status.className = "verify-status " + (email && !user.emailVerified ? "bad" : "ok");
   }
   if (db) startShop(user, db);
   if (isPendingPasswordReset()) {
@@ -229,10 +243,23 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;");
 }
 
+function setPhoneLoginMode(mode) {
+  phoneLoginMode = mode === "code" ? "code" : "password";
+  updatePhoneFormMode();
+  showMessage("phone-error", "");
+  showMessage("phone-ok", "");
+}
+
 function updatePhoneFormMode() {
   const resetting = isPendingPasswordReset();
+  const mode = resetting ? "code" : phoneLoginMode;
   const title = $("phone-form-title");
   const subtitle = $("phone-form-subtitle");
+  const modeSwitch = $("phone-mode-switch");
+  const passBtnTab = $("phone-mode-password-btn");
+  const codeBtnTab = $("phone-mode-code-btn");
+  const passPanel = $("phone-password-panel");
+  const codePanel = $("phone-code-panel");
   const nameInput = $("phone-name");
   const smsBtn = $("phone-sms-btn");
   const codeBtn = $("code-btn");
@@ -240,8 +267,15 @@ function updatePhoneFormMode() {
   if (subtitle) {
     subtitle.textContent = resetting
       ? "Подтвердите номер +7 в Telegram-боте, чтобы задать новый пароль"
-      : "Регистрация и вход по номеру +7";
+      : (mode === "password"
+        ? "Введите номер +7 и пароль от аккаунта"
+        : "Регистрация и вход по коду из Telegram или SMS");
   }
+  if (modeSwitch) modeSwitch.style.display = resetting ? "none" : "flex";
+  if (passBtnTab) passBtnTab.classList.toggle("active", mode === "password");
+  if (codeBtnTab) codeBtnTab.classList.toggle("active", mode === "code");
+  if (passPanel) passPanel.style.display = mode === "password" ? "block" : "none";
+  if (codePanel) codePanel.style.display = mode === "code" ? "block" : "none";
   if (nameInput) nameInput.style.display = resetting ? "none" : "";
   if (smsBtn) smsBtn.style.display = resetting ? "none" : "";
   if (codeBtn && !codeBtn.disabled) {
@@ -273,7 +307,7 @@ function showReset() {
   hideAuthForms();
   $("reset-form").style.display = "block";
   const email = $("login-email").value.trim();
-  if (email) $("reset-email").value = email;
+  if (email && email.includes("@")) $("reset-email").value = email;
   showMessage("reset-error", "");
   showMessage("reset-ok", "");
 }
@@ -283,8 +317,10 @@ function phoneAuthBase() {
 }
 
 function setPhoneButtonsEnabled(enabled) {
+  const passBtn = $("phone-pass-btn");
   const telegramBtn = $("phone-telegram-btn");
   const smsBtn = $("phone-sms-btn");
+  if (passBtn) passBtn.disabled = !enabled;
   if (telegramBtn) telegramBtn.disabled = !enabled;
   if (smsBtn) smsBtn.disabled = !enabled;
 }
@@ -311,9 +347,10 @@ async function refreshPhoneChannels() {
       setPhoneButtonsEnabled(false);
       return false;
     }
+    if ($("phone-pass-btn")) $("phone-pass-btn").disabled = false;
     if ($("phone-telegram-btn")) $("phone-telegram-btn").disabled = !phoneChannels.telegram;
     if ($("phone-sms-btn")) $("phone-sms-btn").disabled = !phoneChannels.sms;
-    if (!phoneChannels.telegram && !phoneChannels.sms) {
+    if (phoneLoginMode === "code" && !phoneChannels.telegram && !phoneChannels.sms) {
       showMessage("phone-error", "На сервере не настроены Telegram и SMS. Откройте PHONE_AUTH_SETUP.md.");
       return false;
     }
@@ -325,7 +362,10 @@ async function refreshPhoneChannels() {
   }
 }
 
-async function showPhone() {
+async function showPhone(mode) {
+  if (mode === "code" || mode === "password") {
+    phoneLoginMode = mode;
+  }
   updatePhoneFormMode();
   hideAuthForms();
   $("phone-form").style.display = "block";
@@ -336,7 +376,7 @@ async function showPhone() {
 
 async function startTelegramPasswordReset() {
   setPendingPasswordReset(true);
-  await showPhone();
+  await showPhone("code");
 }
 
 function showPhoneCode() {
@@ -506,18 +546,31 @@ function openSetPasswordModal(user) {
   const subtitle = $("set-password-subtitle");
   const emailWrap = $("set-password-email-wrap");
   const emailInput = $("set-password-email");
-  if (user && user.email) {
+  const email = publicEmail(user);
+  if (email) {
     if (subtitle) {
-      subtitle.innerHTML = "Аккаунт: <strong>" + escapeHtml(user.email) + "</strong>. Введите новый пароль для входа по почте.";
+      subtitle.innerHTML = "Аккаунт: <strong>" + escapeHtml(email) + "</strong>. Введите новый пароль для входа по почте или телефону.";
     }
     if (emailWrap) emailWrap.style.display = "none";
     if (emailInput) emailInput.value = "";
+  } else if (user && user.phoneNumber) {
+    if (subtitle) {
+      subtitle.innerHTML = "Аккаунт: <strong>" + escapeHtml(user.phoneNumber) + "</strong>. Задайте пароль для входа по телефону (email можно указать по желанию).";
+    }
+    if (emailWrap) emailWrap.style.display = "block";
+    if (emailInput) {
+      emailInput.value = "";
+      emailInput.placeholder = "Email (необязательно)";
+    }
   } else {
     if (subtitle) {
       subtitle.textContent = "Укажите email и задайте новый пароль для входа по почте и паролю.";
     }
     if (emailWrap) emailWrap.style.display = "block";
-    if (emailInput) emailInput.value = "";
+    if (emailInput) {
+      emailInput.value = "";
+      emailInput.placeholder = "name@example.ru";
+    }
   }
   if ($("set-password-new")) $("set-password-new").value = "";
   if ($("set-password-confirm")) $("set-password-confirm").value = "";
@@ -541,8 +594,10 @@ async function doSaveResetPassword() {
   const newPass = ($("set-password-new") && $("set-password-new").value) || "";
   const confirmPass = ($("set-password-confirm") && $("set-password-confirm").value) || "";
   const emailWrap = $("set-password-email-wrap");
-  const needsEmail = emailWrap && emailWrap.style.display !== "none";
-  const email = needsEmail && $("set-password-email") ? $("set-password-email").value.trim() : "";
+  const emailVisible = emailWrap && emailWrap.style.display !== "none";
+  const hasPhone = !!(auth && auth.currentUser && auth.currentUser.phoneNumber);
+  const needsEmail = emailVisible && !hasPhone;
+  const email = emailVisible && $("set-password-email") ? $("set-password-email").value.trim() : "";
   showMessage("set-password-error", "");
   showMessage("set-password-ok", "");
   if (needsEmail && !email) {
@@ -618,7 +673,7 @@ async function doRegister() {
 }
 
 async function doLogin() {
-  const email = $("login-email").value.trim();
+  const loginValue = $("login-email").value.trim();
   const pass = $("login-pass").value;
   const btn = $("login-btn");
   showMessage("login-error", "");
@@ -626,22 +681,76 @@ async function doLogin() {
     showMessage("login-error", "Сначала вставьте firebaseConfig в файл firebase-config.js.");
     return;
   }
-  if (!email || !pass) {
-    showMessage("login-error", "Введите email и пароль.");
+  if (!loginValue || !pass) {
+    showMessage("login-error", "Введите email или телефон и пароль.");
+    return;
+  }
+  if (loginValue.includes("@")) {
+    setBusy(btn, true);
+    try {
+      const cred = await signInWithEmailAndPassword(auth, loginValue, pass);
+      await cred.user.reload();
+      if (publicEmail(cred.user) && !cred.user.emailVerified) {
+        showVerify(cred.user);
+        showMessage("verify-error", "Сначала подтвердите email. Без этого вход в программу закрыт.");
+      }
+    } catch (error) {
+      showMessage("login-error", russianError(error));
+    } finally {
+      setBusy(btn, false, "Войти");
+    }
+    return;
+  }
+  const phone = normalizeRuPhone(loginValue);
+  if (!phone) {
+    showMessage("login-error", "Введите корректный email или российский номер телефона (+7…).");
     return;
   }
   setBusy(btn, true);
   try {
-    const cred = await signInWithEmailAndPassword(auth, email, pass);
-    await cred.user.reload();
-    if (!cred.user.emailVerified) {
-      showVerify(cred.user);
-      showMessage("verify-error", "Сначала подтвердите email. Без этого вход в программу закрыт.");
+    const data = await phoneAuthRequest("/api/auth/phone-password/login", { phone, password: pass });
+    if (!data.customToken) {
+      showMessage("login-error", "Сервер не вернул токен входа. Попробуйте ещё раз.");
+      return;
     }
+    await signInWithCustomToken(auth, data.customToken);
   } catch (error) {
-    showMessage("login-error", russianError(error));
+    showMessage("login-error", phoneAuthError(error));
   } finally {
-    setBusy(btn, false, isPendingPasswordReset() ? "Подтвердить и задать пароль" : "Войти");
+    setBusy(btn, false, "Войти");
+  }
+}
+
+async function doPhonePasswordLogin() {
+  const phone = normalizeRuPhone($("phone-number").value);
+  const pass = $("phone-pass").value;
+  const btn = $("phone-pass-btn");
+  showMessage("phone-error", "");
+  showMessage("phone-ok", "");
+  if (!phone) {
+    showMessage("phone-error", "Введите российский номер: 10 цифр после +7.");
+    return;
+  }
+  if (!pass) {
+    showMessage("phone-error", "Введите пароль.");
+    return;
+  }
+  if (!requireFirebase()) {
+    showMessage("phone-error", "Сначала вставьте firebaseConfig в файл firebase-config.js.");
+    return;
+  }
+  setBusy(btn, true);
+  try {
+    const data = await phoneAuthRequest("/api/auth/phone-password/login", { phone, password: pass });
+    if (!data.customToken) {
+      showMessage("phone-error", "Сервер не вернул токен входа. Попробуйте ещё раз.");
+      return;
+    }
+    await signInWithCustomToken(auth, data.customToken);
+  } catch (error) {
+    showMessage("phone-error", phoneAuthError(error));
+  } finally {
+    setBusy(btn, false, "Войти");
   }
 }
 
@@ -856,6 +965,10 @@ function bindUi() {
   $("set-password-confirm").addEventListener("keydown", (e) => { if (e.key === "Enter") doSaveResetPassword(); });
   $("resend-verify-btn").addEventListener("click", doResendVerification);
   $("check-verify-btn").addEventListener("click", doCheckVerification);
+  $("phone-pass-btn").addEventListener("click", doPhonePasswordLogin);
+  $("phone-mode-password-btn").addEventListener("click", () => setPhoneLoginMode("password"));
+  $("phone-mode-code-btn").addEventListener("click", () => setPhoneLoginMode("code"));
+  $("show-reset-from-phone").addEventListener("click", showReset);
   $("phone-telegram-btn").addEventListener("click", doSendTelegramCode);
   $("phone-sms-btn").addEventListener("click", doSendSmsCode);
   $("code-btn").addEventListener("click", doConfirmPhoneCode);
@@ -866,18 +979,18 @@ function bindUi() {
   $("show-login-from-reg").addEventListener("click", showLogin);
   $("show-reset").addEventListener("click", showReset);
   $("show-login-from-reset").addEventListener("click", showLogin);
-  $("show-phone").addEventListener("click", () => { setPendingPasswordReset(false); showPhone(); });
+  $("show-phone").addEventListener("click", () => { setPendingPasswordReset(false); showPhone("code"); });
   $("show-login-from-phone").addEventListener("click", showLogin);
   $("show-phone-from-code").addEventListener("click", () => {
     phoneAuthChannel = "";
     phoneAuthChallenge = "";
     clearPhoneFlow();
-    showPhone();
+    showPhone("code");
   });
   $("phone-open-bot").addEventListener("click", () => {
     if (phoneAuthBotUrl) window.open(phoneAuthBotUrl, "_blank", "noopener");
   });
-  $("show-phone-from-login").addEventListener("click", () => { setPendingPasswordReset(false); showPhone(); });
+  $("show-phone-from-login").addEventListener("click", () => { setPendingPasswordReset(false); showPhone("password"); });
   $("show-email-from-phone").addEventListener("click", showLogin);
   $("email-tab-login").addEventListener("click", showLogin);
 
@@ -891,7 +1004,19 @@ function bindUi() {
   $("phone-number").addEventListener("input", (e) => {
     e.target.value = formatPhoneLocal(e.target.value);
   });
-  $("phone-number").addEventListener("keydown", (e) => { if (e.key === "Enter") doSendTelegramCode(); });
+  $("phone-number").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    if (!isPendingPasswordReset() && phoneLoginMode === "password") {
+      if ($("phone-pass") && !$("phone-pass").value) {
+        $("phone-pass").focus();
+      } else {
+        doPhonePasswordLogin();
+      }
+    } else {
+      doSendTelegramCode();
+    }
+  });
+  $("phone-pass").addEventListener("keydown", (e) => { if (e.key === "Enter") doPhonePasswordLogin(); });
   $("phone-name").addEventListener("keydown", (e) => { if (e.key === "Enter") doSendTelegramCode(); });
 
 }
@@ -912,7 +1037,7 @@ function handleAuthState(user) {
     }
     return;
   }
-  if (user.email && !user.emailVerified) {
+  if (publicEmail(user) && !user.emailVerified) {
     currentUser = null;
     stopShop();
     showVerify(user);

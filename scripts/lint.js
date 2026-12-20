@@ -25,6 +25,7 @@ const files = [
   "api/auth/telegram/verify.js",
   "api/auth/telegram/webhook.js",
   "api/auth/set-password.js",
+  "api/auth/phone-password/login.js",
   "lib/phone-auth/phone.js",
   "lib/phone-auth/crypto.js",
   "lib/phone-auth/cors.js",
@@ -39,7 +40,8 @@ const files = [
   "tests/calc.test.js",
   "tests/import-parse.test.js",
   "tests/auth-action.test.js",
-  "tests/set-password.test.js"
+  "tests/set-password.test.js",
+  "tests/phone-password-login.test.js"
 ];
 
 let failed = false;

@@ -611,17 +611,25 @@ function renderReportTable() {
     "</tbody></table></div>";
 }
 
+function visibleUserEmail(user) {
+  const raw = user && typeof user.email === "string" ? user.email.trim() : "";
+  return raw && !raw.toLowerCase().endsWith("@phone.avtomaster.local") ? raw : "";
+}
+
 function renderManage() {
   const user = state.user || {};
-  const emailHint = user.email
-    ? "Обновите пароль для входа по почте <strong>" + escapeHtml(user.email) + "</strong>."
-    : "Укажите email и задайте пароль, чтобы входить по почте и паролю.";
+  const realEmail = visibleUserEmail(user);
+  const emailHint = realEmail
+    ? "Обновите пароль для входа по почте <strong>" + escapeHtml(realEmail) + "</strong> или телефону."
+    : (user.phoneNumber
+      ? "Задайте пароль для входа по телефону <strong>" + escapeHtml(user.phoneNumber) + "</strong> (email можно указать по желанию)."
+      : "Укажите email и задайте пароль, чтобы входить по почте и паролю.");
   return (
     '<h1 class="page-title">Управление</h1>' +
     '<div class="card" id="manage-account">' +
       "<p><strong>Текущий пользователь</strong></p>" +
       "<p>UID: " + escapeHtml(user.uid || "") + "</p>" +
-      '<p>Email: <span id="manage-account-email">' + escapeHtml(user.email || "—") + "</span></p>" +
+      '<p>Email: <span id="manage-account-email">' + escapeHtml(realEmail || "—") + "</span></p>" +
       "<p>Телефон: " + escapeHtml(user.phoneNumber || "—") + "</p>" +
       "<p>Клиентов: " + state.clients.length + ", заказ-нарядов: " + state.workOrders.length + ", запчастей: " + state.partsCatalog.length + ".</p>" +
       "<p>Бизнес-данные хранятся в Cloud Firestore.</p>" +
@@ -629,7 +637,7 @@ function renderManage() {
     '<div class="card" id="manage-security" style="margin:14px 0;">' +
       "<p><strong>Безопасность и пароль</strong></p>" +
       '<p class="muted" style="margin:6px 0 12px;">' + emailHint + "</p>" +
-      (user.email ? "" : '<div style="margin-bottom:10px;">' + field("Email для входа", '<input type="email" id="settings-password-email" placeholder="name@example.ru" autocomplete="email">') + "</div>") +
+      (realEmail ? "" : '<div style="margin-bottom:10px;">' + field(user.phoneNumber ? "Email для входа (необязательно)" : "Email для входа", '<input type="email" id="settings-password-email" placeholder="name@example.ru" autocomplete="email">') + "</div>") +
       '<div class="grid-2">' +
         field("Новый пароль (от 6 символов)", '<input type="password" id="settings-new-password" placeholder="Минимум 6 символов" autocomplete="new-password">') +
         field("Повторите пароль", '<input type="password" id="settings-confirm-password" placeholder="Повторите новый пароль" autocomplete="new-password">') +
@@ -869,7 +877,9 @@ function bindRoot() {
         const confirmPass = ($("settings-confirm-password") && $("settings-confirm-password").value) || "";
         const emailInput = $("settings-password-email");
         const email = emailInput ? emailInput.value.trim() : "";
-        if (!state.user || !state.user.email) {
+        const hasRealEmail = !!visibleUserEmail(state.user);
+        const hasPhone = !!(state.user && state.user.phoneNumber);
+        if (!hasRealEmail && !hasPhone) {
           if (!email) {
             setMsg("Укажите email, чтобы входить по почте и паролю.", false);
             return;
@@ -909,7 +919,7 @@ function bindRoot() {
           if (result && result.email && $("manage-account-email")) {
             $("manage-account-email").textContent = result.email;
           }
-          setMsg("Пароль обновлён! Теперь можно входить по почте и новому паролю.", true);
+          setMsg("Пароль обновлён! Теперь можно входить по телефону или почте с новым паролем.", true);
           toast("Пароль обновлён!");
         } catch (err) {
           setMsg((err && (err.publicMessage || err.message)) || "Не удалось обновить пароль.", false);

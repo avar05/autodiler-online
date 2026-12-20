@@ -5,7 +5,9 @@ const {
   verifyIdToken,
   getUserByUid,
   updateUserByUid,
-  firebaseErrorCode
+  firebaseErrorCode,
+  isSyntheticPhoneEmail,
+  syntheticPhoneEmail
 } = require("../../lib/phone-auth/firebase");
 const { hitRateLimit } = require("../../lib/phone-auth/rate-limit");
 
@@ -34,7 +36,7 @@ function validatePassword(password) {
 function normalizeEmail(raw) {
   const email = String(raw || "").trim().toLowerCase();
   if (!email) return "";
-  if (email.length > 254 || !EMAIL_RE.test(email)) {
+  if (email.length > 254 || !EMAIL_RE.test(email) || isSyntheticPhoneEmail(email)) {
     throw fail(400, "Укажите корректный email.");
   }
   return email;
@@ -90,13 +92,21 @@ module.exports = withApi(async function setPasswordHandler(req, res) {
   }
 
   const updatePayload = { password };
-  if (!user.email) {
+  const hasRealEmail = !!(user.email && !isSyntheticPhoneEmail(user.email));
+
+  if (!hasRealEmail) {
     const email = normalizeEmail(body && body.email);
-    if (!email) {
-      throw fail(400, "К этому аккаунту ещё не привязан email. Укажите email, чтобы входить по почте и паролю.");
+    if (email) {
+      updatePayload.email = email;
+      updatePayload.emailVerified = false;
+    } else if (!user.email) {
+      const alias = user.phoneNumber ? syntheticPhoneEmail(user.phoneNumber) : null;
+      if (!alias) {
+        throw fail(400, "К этому аккаунту ещё не привязан email. Укажите email, чтобы входить по почте и паролю.");
+      }
+      updatePayload.email = alias;
+      updatePayload.emailVerified = true;
     }
-    updatePayload.email = email;
-    updatePayload.emailVerified = false;
   }
 
   let updatedUser;
@@ -119,8 +129,9 @@ module.exports = withApi(async function setPasswordHandler(req, res) {
     throw error;
   }
 
+  const rawEmail = (updatedUser && updatedUser.email) || user.email || null;
   sendJson(res, 200, {
     ok: true,
-    email: (updatedUser && updatedUser.email) || user.email || null
+    email: rawEmail && !isSyntheticPhoneEmail(rawEmail) ? rawEmail : null
   });
 });
