@@ -1,4 +1,4 @@
-# Настройка Firebase для АвтоДилер Онлайн
+# Настройка Firebase для АвтоМастер Онлайн
 
 Приложение работает на GitHub Pages: [https://avar05.github.io/autodiler-online/](https://avar05.github.io/autodiler-online/).  
 Свой сервер не нужен: вход идёт через Firebase Authentication прямо из браузера.
@@ -18,7 +18,7 @@
 ## 2. Добавьте веб-приложение и скопируйте firebaseConfig
 
 1. На главной странице проекта нажмите значок **Web** (`</>`).
-2. Задайте имя приложения, например `АвтоДилер Онлайн`.
+2. Задайте имя приложения, например `АвтоМастер Онлайн`.
 3. Firebase Hosting включать **не нужно** — сайт уже на GitHub Pages.
 4. Нажмите **Register app**.
 5. Скопируйте объект `firebaseConfig`. Он выглядит так:
@@ -49,19 +49,17 @@ const firebaseConfig = {
 
 Шаблоны писем можно поправить: **Authentication → Templates**. Язык писем приложение ставит в русский.
 
-## 4. Включите вход по телефону (SMS)
+## 4. Вход по телефону
 
-1. **Authentication → Sign-in method → Phone**.
-2. Включите **Phone** и сохраните.
-3. Для проверки без реальных SMS откройте **Phone numbers for testing** и добавьте номер, например `+7 999 000-00-00`, с кодом `123456`.
-4. Тестовый номер не отправляет SMS и не расходует квоту.
+Вход по номеру `+7` больше не использует Firebase Phone Auth и reCAPTCHA.
 
-### Важно про SMS и оплату
+Рабочая схема описана в [PHONE_AUTH_SETUP.md](PHONE_AUTH_SETUP.md):
 
-- Реальные SMS через Firebase Phone Auth обычно требуют тариф **Blaze** (оплата по факту). На бесплатном Spark часто доступны только тестовые номера.
-- В Google Cloud должен быть включён биллинг, иначе появится ошибка квоты или «операция не разрешена».
-- Для России указывайте номер в формате `+7XXXXXXXXXX`. В форме уже есть удобный префикс `+7`.
-- Перед отправкой SMS Firebase показывает проверку reCAPTCHA.
+- бесплатный код через Telegram-бота;
+- запасной код через SMS.ru;
+- сервер на Vercel выдаёт Firebase Custom Token.
+
+Провайдер **Email/Password** должен оставаться включённым. Провайдер Firebase **Phone** для этой схемы не обязателен.
 
 ## 5. Добавьте домен GitHub Pages
 
@@ -78,7 +76,7 @@ const firebaseConfig = {
 2. Замените все значения `YOUR_...` на поля из вашего `firebaseConfig`.
 3. Сохраните файл, сделайте commit и push в `main`.
 4. GitHub Pages обновит [https://avar05.github.io/autodiler-online/](https://avar05.github.io/autodiler-online/).
-5. Откройте сайт в режиме инкогнито и проверьте регистрацию по email и вход по тестовому телефону.
+5. Откройте сайт в режиме инкогнито и проверьте регистрацию по email. Вход по телефону включается отдельно через PHONE_AUTH_SETUP.md.
 
 Пример заполненного файла:
 
@@ -138,7 +136,7 @@ service cloud.firestore {
 | Уведомление «Firebase ещё не настроен» | В `firebase-config.js` всё ещё стоят `YOUR_...` |
 | `auth/unauthorized-domain` | В Authorized domains нет `avar05.github.io` |
 | Письмо не приходит | Папка «Спам», шаблон Email verification, квота Firebase |
-| SMS не приходит | Включён ли Phone, тариф Blaze, тестовый номер, reCAPTCHA |
+| Не открывается вход по телефону | Заполнен ли `PHONE_AUTH_API_URL`, отвечает ли `/api/health` на Vercel |
 | `auth/operation-not-allowed` | Нужный способ входа выключен в Sign-in method |
 | `auth/invalid-api-key` | Конфиг скопирован не полностью |
 

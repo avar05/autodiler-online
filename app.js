@@ -7,8 +7,7 @@ import {
   sendEmailVerification,
   sendPasswordResetEmail,
   signOut,
-  RecaptchaVerifier,
-  signInWithPhoneNumber,
+  signInWithCustomToken,
   setPersistence,
   browserLocalPersistence
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
@@ -28,7 +27,7 @@ const ERROR_MESSAGES = {
   "auth/user-disabled": "Этот аккаунт отключён.",
   "auth/too-many-requests": "Слишком много попыток. Подождите немного и попробуйте снова.",
   "auth/network-request-failed": "Нет соединения с сервером. Проверьте интернет.",
-  "auth/operation-not-allowed": "Этот способ входа выключен в Firebase. Включите Email/Password или Phone в консоли.",
+  "auth/operation-not-allowed": "Этот способ входа выключен в Firebase. Включите Email/Password в консоли.",
   "auth/invalid-api-key": "Неверный API-ключ Firebase. Проверьте firebase-config.js.",
   "auth/api-key-not-valid.-please-pass-a-valid-api-key.": "Неверный API-ключ Firebase. Проверьте firebase-config.js.",
   "auth/app-deleted": "Приложение Firebase удалено или конфиг указан неверно.",
@@ -51,11 +50,14 @@ const ERROR_MESSAGES = {
 
 let auth = null;
 let firebaseReady = false;
-let confirmationResult = null;
-let recaptchaVerifier = null;
 let currentUser = null;
 let resendTimer = null;
 let resendLeft = 0;
+let phoneAuthChannel = "";
+let phoneAuthChallenge = "";
+let phoneAuthPhone = "";
+let phoneAuthBotUrl = "";
+let phoneChannels = { telegram: false, sms: false, firebaseAdmin: false };
 
 function $(id) {
   return document.getElementById(id);
@@ -227,19 +229,59 @@ function showReset() {
   showMessage("reset-ok", "");
 }
 
+function phoneAuthBase() {
+  return String(window.PHONE_AUTH_API_URL || "").trim().replace(/\/$/, "");
+}
+
+function setPhoneButtonsEnabled(enabled) {
+  const telegramBtn = $("phone-telegram-btn");
+  const smsBtn = $("phone-sms-btn");
+  if (telegramBtn) telegramBtn.disabled = !enabled;
+  if (smsBtn) smsBtn.disabled = !enabled;
+}
+
+async function refreshPhoneChannels() {
+  const notice = $("phone-api-notice");
+  const base = phoneAuthBase();
+  if (!base) {
+    if (notice) notice.style.display = "block";
+    setPhoneButtonsEnabled(false);
+    return false;
+  }
+  if (notice) notice.style.display = "none";
+  try {
+    const response = await fetch(base + "/api/health", { method: "GET" });
+    const data = await response.json();
+    phoneChannels = {
+      telegram: !!data.telegram,
+      sms: !!data.sms,
+      firebaseAdmin: !!data.firebaseAdmin
+    };
+    if (!phoneChannels.firebaseAdmin) {
+      showMessage("phone-error", "Сервер входа ещё не подключён к Firebase. Проверьте PHONE_AUTH_SETUP.md.");
+      setPhoneButtonsEnabled(false);
+      return false;
+    }
+    if ($("phone-telegram-btn")) $("phone-telegram-btn").disabled = !phoneChannels.telegram;
+    if ($("phone-sms-btn")) $("phone-sms-btn").disabled = !phoneChannels.sms;
+    if (!phoneChannels.telegram && !phoneChannels.sms) {
+      showMessage("phone-error", "На сервере не настроены Telegram и SMS. Откройте PHONE_AUTH_SETUP.md.");
+      return false;
+    }
+    return true;
+  } catch (e) {
+    showMessage("phone-error", "Не удалось связаться с сервером входа по телефону. Проверьте PHONE_AUTH_API_URL.");
+    setPhoneButtonsEnabled(false);
+    return false;
+  }
+}
+
 async function showPhone() {
   hideAuthForms();
   $("phone-form").style.display = "block";
   showMessage("phone-error", "");
   showMessage("phone-ok", "");
-  if (firebaseReady) {
-    resetRecaptcha();
-    try {
-      await getRecaptcha().render();
-    } catch (e) {
-      showMessage("phone-error", russianError(e) || "Не удалось показать проверку reCAPTCHA. Обновите страницу.");
-    }
-  }
+  await refreshPhoneChannels();
 }
 
 function showPhoneCode() {
@@ -308,26 +350,42 @@ function startResendCooldown(seconds) {
   resendTimer = setInterval(tick, 1000);
 }
 
-function resetRecaptcha() {
-  if (recaptchaVerifier) {
-    try { recaptchaVerifier.clear(); } catch (e) { /* already cleared */ }
-    recaptchaVerifier = null;
+async function phoneAuthRequest(path, body) {
+  const base = phoneAuthBase();
+  if (!base) {
+    const error = new Error("PHONE_AUTH_API_URL is empty");
+    error.publicMessage = "Вход по телефону ещё не подключён. Укажите PHONE_AUTH_API_URL в firebase-config.js.";
+    throw error;
   }
-  const box = $("recaptcha-container");
-  if (box) box.innerHTML = "";
+  let response;
+  try {
+    response = await fetch(base + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body || {})
+    });
+  } catch (e) {
+    const error = new Error("Phone auth network error");
+    error.publicMessage = "Нет соединения с сервером входа. Проверьте интернет и PHONE_AUTH_API_URL.";
+    throw error;
+  }
+  let data = {};
+  try {
+    data = await response.json();
+  } catch (e) {
+    data = {};
+  }
+  if (!response.ok) {
+    const error = new Error(data.error || "Phone auth failed");
+    error.publicMessage = data.error || "Не удалось выполнить вход по телефону.";
+    throw error;
+  }
+  return data;
 }
 
-function getRecaptcha() {
-  if (!recaptchaVerifier) {
-    recaptchaVerifier = new RecaptchaVerifier(auth, "recaptcha-container", {
-      size: "normal",
-      callback: function () {},
-      "expired-callback": function () {
-        showMessage("phone-error", "Проверка reCAPTCHA истекла. Пройдите её ещё раз.");
-      }
-    });
-  }
-  return recaptchaVerifier;
+function phoneAuthError(error) {
+  if (error && error.publicMessage) return error.publicMessage;
+  return russianError(error);
 }
 
 async function doRegister() {
@@ -457,9 +515,26 @@ async function doCheckVerification() {
   }
 }
 
-async function doSendPhoneCode() {
+function preparePhoneCodeScreen(phone, channel) {
+  phoneAuthPhone = phone;
+  phoneAuthChannel = channel;
+  $("phone-code-target").textContent = phone;
+  $("sms-code").value = "";
+  const hint = $("phone-code-hint");
+  const openBot = $("phone-open-bot");
+  if (channel === "telegram") {
+    hint.textContent = "Откройте Telegram, нажмите Start и кнопку «Отправить мой номер для кода». Затем введите 6 цифр из сообщения бота.";
+    if (openBot) openBot.style.display = phoneAuthBotUrl ? "block" : "none";
+  } else {
+    hint.textContent = "Введите 6 цифр из SMS. Код действует 5 минут.";
+    if (openBot) openBot.style.display = "none";
+  }
+  showPhoneCode();
+}
+
+async function doSendTelegramCode() {
   const phone = normalizeRuPhone($("phone-number").value);
-  const btn = $("phone-btn");
+  const btn = $("phone-telegram-btn");
   showMessage("phone-error", "");
   showMessage("phone-ok", "");
   if (!phone) {
@@ -470,19 +545,57 @@ async function doSendPhoneCode() {
     showMessage("phone-error", "Сначала вставьте firebaseConfig в файл firebase-config.js.");
     return;
   }
+  if (!phoneAuthBase()) {
+    showMessage("phone-error", "Вход по телефону ещё не подключён. Укажите PHONE_AUTH_API_URL в firebase-config.js.");
+    return;
+  }
   setBusy(btn, true);
   try {
-    const verifier = getRecaptcha();
-    confirmationResult = await signInWithPhoneNumber(auth, phone, verifier);
-    $("phone-code-target").textContent = phone;
-    $("sms-code").value = "";
-    showPhoneCode();
+    const data = await phoneAuthRequest("/api/auth/telegram/start", { phone });
+    if (!data.configured || !data.botUrl) {
+      showMessage("phone-error", "Telegram-бот ещё не настроен. Используйте SMS или откройте PHONE_AUTH_SETUP.md.");
+      return;
+    }
+    phoneAuthChallenge = data.challenge || "";
+    phoneAuthBotUrl = data.botUrl;
+    window.open(data.botUrl, "_blank", "noopener");
+    preparePhoneCodeScreen(phone, "telegram");
+    showMessage("code-ok", "Откройте Telegram, получите код у бота и введите его здесь.", "ok");
+  } catch (error) {
+    showMessage("phone-error", phoneAuthError(error));
+  } finally {
+    setBusy(btn, false, "Получить код в Telegram (бесплатно)");
+  }
+}
+
+async function doSendSmsCode() {
+  const phone = normalizeRuPhone($("phone-number").value);
+  const btn = $("phone-sms-btn");
+  showMessage("phone-error", "");
+  showMessage("phone-ok", "");
+  if (!phone) {
+    showMessage("phone-error", "Введите российский номер: 10 цифр после +7.");
+    return;
+  }
+  if (!requireFirebase()) {
+    showMessage("phone-error", "Сначала вставьте firebaseConfig в файл firebase-config.js.");
+    return;
+  }
+  if (!phoneAuthBase()) {
+    showMessage("phone-error", "Вход по телефону ещё не подключён. Укажите PHONE_AUTH_API_URL в firebase-config.js.");
+    return;
+  }
+  setBusy(btn, true);
+  try {
+    const data = await phoneAuthRequest("/api/auth/sms/send", { phone });
+    phoneAuthChallenge = data.challenge || "";
+    phoneAuthBotUrl = "";
+    preparePhoneCodeScreen(phone, "sms");
     showMessage("code-ok", "Код отправлен. Введите 6 цифр из SMS.", "ok");
   } catch (error) {
-    resetRecaptcha();
-    showMessage("phone-error", russianError(error));
+    showMessage("phone-error", phoneAuthError(error));
   } finally {
-    setBusy(btn, false, "Получить код");
+    setBusy(btn, false, "Получить код по SMS");
   }
 }
 
@@ -490,22 +603,34 @@ async function doConfirmPhoneCode() {
   const code = $("sms-code").value.trim();
   const btn = $("code-btn");
   showMessage("code-error", "");
-  if (!confirmationResult) {
-    showMessage("code-error", "Сначала запросите код из SMS.");
+  showMessage("code-ok", "");
+  if (!phoneAuthChannel || !phoneAuthPhone) {
+    showMessage("code-error", "Сначала запросите код.");
     return;
   }
   if (!/^\d{6}$/.test(code)) {
-    showMessage("code-error", "Введите 6-значный код из SMS.");
+    showMessage("code-error", "Введите 6-значный код.");
     return;
   }
   setBusy(btn, true);
   try {
-    await confirmationResult.confirm(code);
-    confirmationResult = null;
+    const displayName = ($("phone-name") && $("phone-name").value.trim()) || "";
+    const path = phoneAuthChannel === "telegram" ? "/api/auth/telegram/verify" : "/api/auth/sms/verify";
+    const payload = phoneAuthChannel === "telegram"
+      ? { phone: phoneAuthPhone, code, challenge: phoneAuthChallenge, displayName }
+      : { challenge: phoneAuthChallenge, code, displayName };
+    const data = await phoneAuthRequest(path, payload);
+    if (!data.customToken) {
+      showMessage("code-error", "Сервер не вернул токен входа. Попробуйте ещё раз.");
+      return;
+    }
+    await signInWithCustomToken(auth, data.customToken);
+    phoneAuthChannel = "";
+    phoneAuthChallenge = "";
   } catch (error) {
-    showMessage("code-error", russianError(error));
+    showMessage("code-error", phoneAuthError(error));
   } finally {
-    setBusy(btn, false, "Подтвердить код");
+    setBusy(btn, false, "Войти");
   }
 }
 
@@ -514,8 +639,10 @@ async function logout() {
     if (auth) await signOut(auth);
   } catch (e) { /* session already closed */ }
   currentUser = null;
-  confirmationResult = null;
-  resetRecaptcha();
+  phoneAuthChannel = "";
+  phoneAuthChallenge = "";
+  phoneAuthPhone = "";
+  phoneAuthBotUrl = "";
   showAuthScreen();
   showLogin();
 }
@@ -526,7 +653,8 @@ function bindUi() {
   $("reset-btn").addEventListener("click", doReset);
   $("resend-verify-btn").addEventListener("click", doResendVerification);
   $("check-verify-btn").addEventListener("click", doCheckVerification);
-  $("phone-btn").addEventListener("click", doSendPhoneCode);
+  $("phone-telegram-btn").addEventListener("click", doSendTelegramCode);
+  $("phone-sms-btn").addEventListener("click", doSendSmsCode);
   $("code-btn").addEventListener("click", doConfirmPhoneCode);
   $("logout-btn").addEventListener("click", logout);
   $("verify-logout-btn").addEventListener("click", logout);
@@ -538,9 +666,12 @@ function bindUi() {
   $("show-phone").addEventListener("click", showPhone);
   $("show-login-from-phone").addEventListener("click", showLogin);
   $("show-phone-from-code").addEventListener("click", () => {
-    confirmationResult = null;
-    resetRecaptcha();
+    phoneAuthChannel = "";
+    phoneAuthChallenge = "";
     showPhone();
+  });
+  $("phone-open-bot").addEventListener("click", () => {
+    if (phoneAuthBotUrl) window.open(phoneAuthBotUrl, "_blank", "noopener");
   });
   $("show-phone-from-login").addEventListener("click", showPhone);
   $("show-email-from-phone").addEventListener("click", showLogin);
@@ -549,11 +680,15 @@ function bindUi() {
   $("login-pass").addEventListener("keydown", (e) => { if (e.key === "Enter") doLogin(); });
   $("reg-pass2").addEventListener("keydown", (e) => { if (e.key === "Enter") doRegister(); });
   $("reset-email").addEventListener("keydown", (e) => { if (e.key === "Enter") doReset(); });
+  $("sms-code").addEventListener("input", (e) => {
+    e.target.value = String(e.target.value || "").replace(/\D/g, "").slice(0, 6);
+  });
   $("sms-code").addEventListener("keydown", (e) => { if (e.key === "Enter") doConfirmPhoneCode(); });
   $("phone-number").addEventListener("input", (e) => {
     e.target.value = formatPhoneLocal(e.target.value);
   });
-  $("phone-number").addEventListener("keydown", (e) => { if (e.key === "Enter") doSendPhoneCode(); });
+  $("phone-number").addEventListener("keydown", (e) => { if (e.key === "Enter") doSendTelegramCode(); });
+  $("phone-name").addEventListener("keydown", (e) => { if (e.key === "Enter") doSendTelegramCode(); });
 
   document.querySelectorAll(".nav-item").forEach((item) => {
     item.addEventListener("click", function () {

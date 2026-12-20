@@ -1,0 +1,15 @@
+{
+  "name": "avtomaster-online",
+  "private": true,
+  "description": "АвтоМастер Онлайн — Firebase Hosting frontend and Vercel phone-auth API",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test tests/phone-auth.test.js tests/handlers.test.js",
+    "lint": "node scripts/lint.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^14.7.0"
+  }
+}
