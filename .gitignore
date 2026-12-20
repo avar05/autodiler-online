@@ -4,3 +4,8 @@ node_modules/
 .env.local
 .env.*.local
 npm-debug.log*
+service-account.json
+*-service-account.json
+autodealer-export/
+*.xlsx
+orders_6m.json

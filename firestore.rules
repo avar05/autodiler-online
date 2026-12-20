@@ -1,0 +1,41 @@
+rules_version = '2';
+
+// Prototype rules for АвтоМастер Онлайн.
+// Any signed-in Firebase Authentication user can read and write shop data.
+// Review and harden these rules before sharing the app more widely.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    match /clients/{docId} {
+      allow read, write: if signedIn();
+    }
+    match /workOrders/{docId} {
+      allow read, write: if signedIn();
+    }
+    match /worksCatalog/{docId} {
+      allow read, write: if signedIn();
+    }
+    match /partsCatalog/{docId} {
+      allow read, write: if signedIn();
+    }
+    match /employees/{docId} {
+      allow read, write: if signedIn();
+    }
+    match /appointments/{docId} {
+      allow read, write: if signedIn();
+    }
+    match /payments/{docId} {
+      allow read, write: if signedIn();
+    }
+    match /settings/{docId} {
+      allow read, write: if signedIn();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
