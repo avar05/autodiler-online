@@ -1,0 +1,15 @@
+{
+  "hosting": {
+    "site": "avtomaster-online",
+    "public": ".",
+    "ignore": [
+      "firebase.json",
+      ".firebaserc",
+      ".*",
+      "**/.*",
+      "**/node_modules/**",
+      "FIREBASE_SETUP.md",
+      "README.md"
+    ]
+  }
+}
