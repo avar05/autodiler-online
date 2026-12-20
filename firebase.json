@@ -1,4 +1,8 @@
 {
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
   "hosting": {
     "site": "avtomaster-online",
     "public": ".",
@@ -12,12 +16,16 @@
       "lib/**",
       "tests/**",
       "scripts/**",
+      "templates/**",
       "package.json",
       "package-lock.json",
       "vercel.json",
       "PHONE_AUTH_SETUP.md",
       "FIREBASE_SETUP.md",
-      "README.md"
+      "FIRESTORE_SETUP.md",
+      "README.md",
+      "firestore.rules",
+      "firestore.indexes.json"
     ]
   }
 }

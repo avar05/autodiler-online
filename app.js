@@ -11,9 +11,10 @@ import {
   setPersistence,
   browserLocalPersistence
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+import { getFirestore } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+import { startShop, stopShop } from "./js/shop.js";
 
 const LEGACY_KEYS = ["ad_users", "ad_current"];
-const DATA_PREFIX = "ad_data_";
 
 const ERROR_MESSAGES = {
   "auth/email-already-in-use": "Этот email уже зарегистрирован. Войдите или восстановите пароль.",
@@ -49,6 +50,7 @@ const ERROR_MESSAGES = {
 };
 
 let auth = null;
+let db = null;
 let firebaseReady = false;
 let currentUser = null;
 let resendTimer = null;
@@ -126,39 +128,6 @@ function clearLegacyAuth() {
   LEGACY_KEYS.forEach((key) => localStorage.removeItem(key));
 }
 
-function userDataKey(uid) {
-  return DATA_PREFIX + uid;
-}
-
-function loadUserData(uid) {
-  try {
-    return JSON.parse(localStorage.getItem(userDataKey(uid)) || "null") || null;
-  } catch (e) {
-    return null;
-  }
-}
-
-function saveUserData(uid, data) {
-  localStorage.setItem(userDataKey(uid), JSON.stringify(data));
-}
-
-function ensureUserData(user) {
-  const existing = loadUserData(user.uid) || {};
-  const next = {
-    uid: user.uid,
-    email: user.email || existing.email || "",
-    phone: user.phoneNumber || existing.phone || "",
-    emailVerified: !!user.emailVerified,
-    createdAt: existing.createdAt || new Date().toISOString(),
-    lastLoginAt: new Date().toISOString(),
-    clients: Array.isArray(existing.clients) ? existing.clients : [],
-    orders: Array.isArray(existing.orders) ? existing.orders : [],
-    warehouse: Array.isArray(existing.warehouse) ? existing.warehouse : []
-  };
-  saveUserData(user.uid, next);
-  return next;
-}
-
 function displayName(user) {
   if (!user) return "";
   if (user.email) return user.email;
@@ -176,26 +145,15 @@ function verificationLabel(user) {
 
 function enterApp(user) {
   currentUser = user;
-  const data = ensureUserData(user);
   showAppScreen();
+  document.body.classList.add("app-visible");
   $("current-user").textContent = "(" + displayName(user) + ")";
   const status = $("verify-status");
   if (status) {
     status.textContent = verificationLabel(user);
     status.className = "verify-status " + (user.email && !user.emailVerified ? "bad" : "ok");
   }
-  const manage = $("manage-account");
-  if (manage) {
-    manage.innerHTML =
-      "<p><strong>Текущий пользователь</strong></p>" +
-      "<p>UID: " + escapeHtml(user.uid) + "</p>" +
-      "<p>Email: " + escapeHtml(user.email || "—") + "</p>" +
-      "<p>Телефон: " + escapeHtml(user.phoneNumber || "—") + "</p>" +
-      "<p>Статус: " + escapeHtml(verificationLabel(user) || "—") + "</p>" +
-      "<p>Локальные данные изолированы ключом <code>" + escapeHtml(userDataKey(user.uid)) + "</code>.</p>" +
-      "<p>Клиентов в хранилище этого аккаунта: " + data.clients.length +
-      ", заказ-нарядов: " + data.orders.length + ".</p>";
-  }
+  if (db) startShop(user, db);
 }
 
 function escapeHtml(value) {
@@ -639,6 +597,8 @@ async function logout() {
     if (auth) await signOut(auth);
   } catch (e) { /* session already closed */ }
   currentUser = null;
+  stopShop();
+  document.body.classList.remove("app-visible");
   phoneAuthChannel = "";
   phoneAuthChallenge = "";
   phoneAuthPhone = "";
@@ -690,20 +650,13 @@ function bindUi() {
   $("phone-number").addEventListener("keydown", (e) => { if (e.key === "Enter") doSendTelegramCode(); });
   $("phone-name").addEventListener("keydown", (e) => { if (e.key === "Enter") doSendTelegramCode(); });
 
-  document.querySelectorAll(".nav-item").forEach((item) => {
-    item.addEventListener("click", function () {
-      document.querySelectorAll(".nav-item").forEach((i) => i.classList.remove("active"));
-      this.classList.add("active");
-      document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
-      const page = document.getElementById(this.dataset.page);
-      if (page) page.classList.add("active");
-    });
-  });
 }
 
 function handleAuthState(user) {
   if (!user) {
     currentUser = null;
+    stopShop();
+    document.body.classList.remove("app-visible");
     showAuthScreen();
     if ($("verify-form").style.display !== "block" && $("phone-code-form").style.display !== "block") {
       if ($("login-form").style.display === "none" &&
@@ -736,6 +689,7 @@ async function initFirebase() {
   try {
     const app = initializeApp(cfg);
     auth = getAuth(app);
+    db = getFirestore(app);
     auth.languageCode = "ru";
     await setPersistence(auth, browserLocalPersistence);
     firebaseReady = true;
@@ -748,12 +702,7 @@ async function initFirebase() {
 }
 
 window.AutodilerAuth = {
-  getCurrentUser: () => currentUser,
-  loadUserData: () => (currentUser ? loadUserData(currentUser.uid) : null),
-  saveUserData: (data) => {
-    if (!currentUser) return;
-    saveUserData(currentUser.uid, data);
-  }
+  getCurrentUser: () => currentUser
 };
 
 initFirebase();

@@ -8,6 +8,14 @@ const root = path.join(__dirname, "..");
 const files = [
   "app.js",
   "firebase-config.js",
+  "js/calc.js",
+  "js/defaults.js",
+  "js/db.js",
+  "js/ui.js",
+  "js/print.js",
+  "js/shop.js",
+  "lib/import/parse.js",
+  "scripts/import-autodealer.js",
   "api/health.js",
   "api/auth/sms/send.js",
   "api/auth/sms/verify.js",
@@ -24,7 +32,9 @@ const files = [
   "lib/phone-auth/telegram.js",
   "scripts/lint.js",
   "tests/phone-auth.test.js",
-  "tests/handlers.test.js"
+  "tests/handlers.test.js",
+  "tests/calc.test.js",
+  "tests/import-parse.test.js"
 ];
 
 let failed = false;
@@ -35,8 +45,9 @@ for (const file of files) {
     failed = true;
     continue;
   }
-  const args = file === "app.js" ? ["--check", "--input-type=module"] : ["--check", full];
-  const result = file === "app.js"
+  const isModule = file === "app.js" || (file.startsWith("js/") && file !== "js/calc.js");
+  const args = isModule ? ["--check", "--input-type=module"] : ["--check", full];
+  const result = isModule
     ? spawnSync(process.execPath, args, { encoding: "utf8", input: fs.readFileSync(full, "utf8") })
     : spawnSync(process.execPath, args, { encoding: "utf8" });
   if (result.status !== 0) {

@@ -6,10 +6,12 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test tests/phone-auth.test.js tests/handlers.test.js",
-    "lint": "node scripts/lint.js"
+    "test": "node --test tests/phone-auth.test.js tests/handlers.test.js tests/calc.test.js tests/import-parse.test.js",
+    "lint": "node scripts/lint.js",
+    "import:autodealer": "node scripts/import-autodealer.js"
   },
   "dependencies": {
-    "firebase-admin": "^13.10.0"
+    "firebase-admin": "^13.10.0",
+    "xlsx": "^0.18.5"
   }
 }
