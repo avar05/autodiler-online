@@ -44,7 +44,8 @@ const files = [
   "tests/auth-action.test.js",
   "tests/set-password.test.js",
   "tests/phone-password-login.test.js",
-  "tests/car-catalog.test.js"
+  "tests/car-catalog.test.js",
+  "tests/print.test.js"
 ];
 
 let failed = false;

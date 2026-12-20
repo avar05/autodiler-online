@@ -1,17 +1,17 @@
-import { COLLECTIONS, DEFAULT_POSTS, DEFAULT_WARRANTY_TEXT, DEFAULT_WARRANTY_TEMPLATES } from "./defaults.js?v=20261220-2355";
+import { COLLECTIONS, DEFAULT_POSTS, DEFAULT_WARRANTY_TEXT, DEFAULT_WARRANTY_TEMPLATES } from "./defaults.js?v=20261221-0010";
 import {
   initDb, stopDb, listenCollection, listenDoc, saveDoc, removeDoc, ensureSeedData, newId
-} from "./db.js?v=20261220-2355";
+} from "./db.js?v=20261221-0010";
 import {
   escapeHtml, formatMoney, formatDate, toast, carLabel, matchesQuery, paginate, pagerHtml,
   downloadCsv, downloadExcel, statusClass, openModal, closeModal, field
-} from "./ui.js?v=20261220-2355";
-import { printOrder, buildBillHtml, printBill, buildInvoiceHtml, printInvoice } from "./print.js?v=20261220-2355";
+} from "./ui.js?v=20261221-0010";
+import { printOrder, buildBillHtml, printBill, buildInvoiceHtml, printInvoice } from "./print.js?v=20261221-0010";
 import {
   getMakeOptions, getModelOptions, getTransmissionOptions, getYearOptions, getColorOptions,
   decodeVin, decodeVinOffline, validateVin, normalizeVin
-} from "./car-catalog.js?v=20261220-2355";
-import { attachCombobox, closeCombobox, initComboboxGlobals } from "./combobox.js?v=20261220-2355";
+} from "./car-catalog.js?v=20261221-0010";
+import { attachCombobox, closeCombobox, initComboboxGlobals } from "./combobox.js?v=20261221-0010";
 
 const calc = window.AmoCalc;
 
@@ -73,11 +73,41 @@ function $(id) { return document.getElementById(id); }
 
 let shopSessionId = 0;
 
-function enterprisesList() {
-  const list = state.appSettings && Array.isArray(state.appSettings.enterprises)
-    ? state.appSettings.enterprises.filter(Boolean)
+function normalizeEnterprise(entry) {
+  if (!entry) return { name: "", inn: "", address: "", phone: "", master: "" };
+  if (typeof entry === "string") {
+    return { name: entry.trim(), inn: "", address: "", phone: "", master: "" };
+  }
+  return {
+    name: String(entry.name || "").trim(),
+    inn: String(entry.inn || "").trim(),
+    address: String(entry.address || "").trim(),
+    phone: String(entry.phone || "").trim(),
+    master: String(entry.master || "").trim()
+  };
+}
+
+function enterpriseObjects() {
+  const raw = state.appSettings && Array.isArray(state.appSettings.enterprises)
+    ? state.appSettings.enterprises
     : [];
-  return list.length ? list : ["Основная организация"];
+  const list = raw.map(normalizeEnterprise).filter((item) => item.name);
+  return list.length ? list : [{ name: "Основная организация", inn: "", address: "", phone: "", master: "" }];
+}
+
+function enterprisesList() {
+  return enterpriseObjects().map((item) => item.name);
+}
+
+function enterpriseByName(name) {
+  const list = enterpriseObjects();
+  const target = String(name || "").trim();
+  if (target) {
+    const found = list.find((item) => item.name === target);
+    if (found) return found;
+    return { name: target, inn: "", address: "", phone: "", master: "" };
+  }
+  return list[0];
 }
 
 function uniqueValues(items, getter, extras) {
@@ -1071,6 +1101,31 @@ function renderManage() {
       '<div id="settings-password-msg" class="auth-error" style="margin-top:8px;display:none;"></div>' +
       '<div class="toolbar" style="margin-top:12px;margin-bottom:0;"><button type="button" class="btn" id="settings-save-password-btn" data-action="save-password">Сохранить пароль</button></div>' +
     "</div>" +
+    '<div class="card" id="manage-enterprises" style="margin-top:16px">' +
+      '<div class="toolbar" style="justify-content:space-between;margin-bottom:10px;"><h2 style="margin:0;font-size:17px;">Предприятия</h2><button type="button" class="btn btn-secondary" data-action="add-enterprise">+ Добавить предприятие</button></div>' +
+      '<div class="enterprises-list">' +
+        enterpriseObjects().map((ent, idx, arr) => {
+          const metaParts = [
+            ent.inn ? "ИНН: " + ent.inn : "",
+            ent.address ? "Адрес: " + ent.address : "",
+            ent.phone ? "Тел.: " + ent.phone : "",
+            ent.master ? "Мастер-приёмщик: " + ent.master : ""
+          ].filter(Boolean);
+          return (
+            '<div class="enterprise-item">' +
+              '<div>' +
+                '<strong>' + escapeHtml(ent.name) + '</strong>' +
+                '<div class="enterprise-meta">' + (metaParts.length ? escapeHtml(metaParts.join(" · ")) : "Реквизиты не заполнены") + '</div>' +
+              '</div>' +
+              '<div class="toolbar" style="margin:0">' +
+                '<button type="button" class="btn btn-secondary" data-action="edit-enterprise" data-index="' + idx + '">Изменить</button>' +
+                (arr.length > 1 ? '<button type="button" class="btn btn-secondary" data-action="delete-enterprise" data-index="' + idx + '">Удалить</button>' : '') +
+              '</div>' +
+            '</div>'
+          );
+        }).join("") +
+      '</div>' +
+    "</div>" +
     '<div class="card" style="margin-top:16px">' +
       '<h2 style="margin:0 0 8px;font-size:17px;">Настройки гарантии</h2>' +
       '<div class="grid-2">' +
@@ -1789,7 +1844,7 @@ function openClientCardModal(client) {
 function openInvoicePreviewModal(order) {
   if (!order) return;
   const orderWithPayments = Object.assign({}, order, { _payments: paymentsFor(order.id) });
-  const enterprise = order.enterprise || enterprisesList()[0] || "АвтоМастер Онлайн";
+  const enterprise = enterpriseByName(order.enterprise);
   const html = buildInvoiceHtml(orderWithPayments, enterprise);
   openModal(
     "Счёт-фактура — " + order.number,
@@ -1805,14 +1860,14 @@ function printExtrasFor(order) {
   return {
     payments: paymentsFor(order.id),
     warrantyText: defaultWarrantyBaseText(),
-    enterprises: enterprisesList()
+    enterprises: enterpriseObjects()
   };
 }
 
 function openBillPreviewModal(order) {
   if (!order) return;
   const orderWithPayments = Object.assign({}, order, { _payments: paymentsFor(order.id) });
-  const enterprise = order.enterprise || enterprisesList()[0] || "АвтоМастер Онлайн";
+  const enterprise = enterpriseByName(order.enterprise);
   const html = buildBillHtml(orderWithPayments, enterprise);
   openModal(
     "Счёт на оплату — " + order.number,
@@ -2731,7 +2786,7 @@ function bindRoot() {
       } else if (action === "print-order") {
         const order = orderById(state.selectedOrderId);
         collectOrderFromDom(order);
-        printOrder(btn.dataset.kind, order, { payments: paymentsFor(order.id), warrantyText: defaultWarrantyBaseText(), enterprises: enterprisesList() });
+        printOrder(btn.dataset.kind, order, printExtrasFor(order));
       } else if (action === "clients-page") {
         state.filters.clientsPage = Number(btn.dataset.page);
         forceRender();
@@ -2881,6 +2936,33 @@ function bindRoot() {
         const list = (state.warranty.customTemplates || []).filter((item) => item.id !== btn.dataset.id);
         await saveDoc("settings", "warranty", Object.assign({}, state.warranty, { customTemplates: list }));
         toast("Шаблон удалён");
+      } else if (action === "add-enterprise" || action === "edit-enterprise") {
+        const idx = action === "edit-enterprise" ? Number(btn.dataset.index) : -1;
+        const list = enterpriseObjects();
+        const existing = idx >= 0 && list[idx] ? list[idx] : { name: "", inn: "", address: "", phone: "", master: "" };
+        openModal(
+          existing.name ? "Редактировать предприятие" : "Новое предприятие",
+          '<input type="hidden" id="ent-index" value="' + idx + '">' +
+          field("Название предприятия (ИП / ООО)", '<input id="ent-name" placeholder="Например: ИП Иванов Иван Иванович" value="' + escapeHtml(existing.name) + '">') +
+          '<div class="grid-2">' +
+            field("ИНН", '<input id="ent-inn" placeholder="10 или 12 цифр" value="' + escapeHtml(existing.inn) + '">') +
+            field("Телефон", '<input id="ent-phone" placeholder="+7 (___) ___-__-__" value="' + escapeHtml(existing.phone) + '">') +
+          "</div>" +
+          field("Юридический / фактический адрес", '<input id="ent-address" placeholder="Индекс, регион, город, улица, дом" value="' + escapeHtml(existing.address) + '">') +
+          field("Мастер-приёмщик (для печати)", '<input id="ent-master" placeholder="Например: ИВАНОВ И. И." value="' + escapeHtml(existing.master) + '">') +
+          '<div class="toolbar" style="margin-top:12px"><button type="button" class="btn" data-action="save-enterprise-modal">Сохранить предприятие</button></div>',
+          true
+        );
+      } else if (action === "delete-enterprise") {
+        const idx = Number(btn.dataset.index);
+        const list = enterpriseObjects();
+        if (list.length <= 1) {
+          toast("Должно остаться хотя бы одно предприятие", "bad");
+          return;
+        }
+        const next = list.filter((_, i) => i !== idx);
+        await saveDoc("settings", "app", Object.assign({}, state.appSettings, { enterprises: next }));
+        toast("Предприятие удалено");
       } else if (action === "save-password") {
         const msgEl = $("settings-password-msg");
         const setMsg = (text, ok) => {
@@ -3172,13 +3254,13 @@ function bindRoot() {
         const order = orderById(btn.dataset.orderId);
         if (order) {
           const orderWithPayments = Object.assign({}, order, { _payments: paymentsFor(order.id) });
-          printBill(orderWithPayments, order.enterprise || enterprisesList()[0] || "АвтоМастер Онлайн");
+          printBill(orderWithPayments, enterpriseByName(order.enterprise));
         }
       } else if (action === "modal-print-invoice") {
         const order = orderById(btn.dataset.orderId);
         if (order) {
           const orderWithPayments = Object.assign({}, order, { _payments: paymentsFor(order.id) });
-          printInvoice(orderWithPayments, order.enterprise || enterprisesList()[0] || "АвтоМастер Онлайн");
+          printInvoice(orderWithPayments, enterpriseByName(order.enterprise));
         }
       } else if (action === "save-order-note") {
         const order = orderById(btn.dataset.orderId);
@@ -3289,6 +3371,26 @@ function bindRoot() {
         }));
         closeModal();
         toast("Шаблон гарантии сохранён");
+      } else if (action === "save-enterprise-modal") {
+        const name = ($("ent-name") && $("ent-name").value.trim()) || "";
+        if (!name) {
+          toast("Укажите название предприятия", "bad");
+          return;
+        }
+        const item = {
+          name,
+          inn: ($("ent-inn") && $("ent-inn").value.trim()) || "",
+          address: ($("ent-address") && $("ent-address").value.trim()) || "",
+          phone: ($("ent-phone") && $("ent-phone").value.trim()) || "",
+          master: ($("ent-master") && $("ent-master").value.trim()) || ""
+        };
+        const idx = Number($("ent-index") && $("ent-index").value);
+        const list = enterpriseObjects().slice();
+        if (idx >= 0 && idx < list.length) list[idx] = item;
+        else list.push(item);
+        await saveDoc("settings", "app", Object.assign({}, state.appSettings, { enterprises: list }));
+        closeModal();
+        toast("Предприятие сохранено");
       } else if (action === "save-post") {
         const name = $("post-name").value.trim();
         if (!name) return;
