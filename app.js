@@ -15,6 +15,7 @@ import { getFirestore } from "https://www.gstatic.com/firebasejs/13.5.1/firebase
 import { startShop, stopShop } from "./js/shop.js";
 
 const LEGACY_KEYS = ["ad_users", "ad_current"];
+const ACTION_CODE_SETTINGS = { url: "https://avtomaster-online.web.app/" };
 
 const ERROR_MESSAGES = {
   "auth/email-already-in-use": "Этот email уже зарегистрирован. Войдите или восстановите пароль.",
@@ -372,7 +373,7 @@ async function doRegister() {
   setBusy(btn, true);
   try {
     const cred = await createUserWithEmailAndPassword(auth, email, pass);
-    await sendEmailVerification(cred.user);
+    await sendEmailVerification(cred.user, ACTION_CODE_SETTINGS);
     showVerify(cred.user);
     showMessage("verify-ok", "Аккаунт создан. Мы отправили письмо для подтверждения email.", "ok");
     startResendCooldown(60);
@@ -426,7 +427,7 @@ async function doReset() {
   }
   setBusy(btn, true);
   try {
-    await sendPasswordResetEmail(auth, email);
+    await sendPasswordResetEmail(auth, email, ACTION_CODE_SETTINGS);
     showMessage("reset-ok", "Если аккаунт существует, мы отправили письмо для сброса пароля.", "ok");
   } catch (error) {
     showMessage("reset-error", russianError(error));
@@ -442,7 +443,7 @@ async function doResendVerification() {
     return;
   }
   try {
-    await sendEmailVerification(user);
+    await sendEmailVerification(user, ACTION_CODE_SETTINGS);
     showMessage("verify-ok", "Письмо отправлено повторно. Проверьте почту и папку «Спам».", "ok");
     startResendCooldown(60);
   } catch (error) {

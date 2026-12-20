@@ -14,6 +14,8 @@ const files = [
   "js/ui.js",
   "js/print.js",
   "js/shop.js",
+  "js/auth-action-params.js",
+  "js/auth-action.js",
   "lib/import/parse.js",
   "scripts/import-autodealer.js",
   "api/health.js",
@@ -34,7 +36,8 @@ const files = [
   "tests/phone-auth.test.js",
   "tests/handlers.test.js",
   "tests/calc.test.js",
-  "tests/import-parse.test.js"
+  "tests/import-parse.test.js",
+  "tests/auth-action.test.js"
 ];
 
 let failed = false;
