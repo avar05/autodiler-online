@@ -8,6 +8,14 @@
       ".*",
       "**/.*",
       "**/node_modules/**",
+      "api/**",
+      "lib/**",
+      "tests/**",
+      "scripts/**",
+      "package.json",
+      "package-lock.json",
+      "vercel.json",
+      "PHONE_AUTH_SETUP.md",
       "FIREBASE_SETUP.md",
       "README.md"
     ]

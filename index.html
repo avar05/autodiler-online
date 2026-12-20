@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>АвтоДилер Онлайн</title>
+<title>АвтоМастер Онлайн</title>
 <style>
 :root { --accent: #3b82f6; --bg: #f8fafc; --sidebar: #1e293b; --text: #0f172a; --muted: #64748b; --border: #e2e8f0; }
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
@@ -24,12 +24,12 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
 .auth-switch button { flex: 1; margin-bottom: 0; background: #e2e8f0; color: #0f172a; }
 .auth-switch button.active { background: var(--accent); color: white; }
 .btn-secondary { background: #e2e8f0 !important; color: #0f172a !important; }
+.btn-telegram { background: #229ed9 !important; line-height: 1.25; }
+.auth-hint { color: var(--muted); font-size: 13px; line-height: 1.45; margin: -8px 0 12px; }
 .phone-row { display: flex; gap: 8px; margin-bottom: 12px; }
 .phone-prefix { flex: 0 0 64px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 8px; background: #f8fafc; font-weight: 600; }
 .phone-row input { margin-bottom: 0; }
 .verify-status-text { font-size: 14px; color: var(--text); margin-bottom: 12px; }
-#recaptcha-container { display: flex; justify-content: center; margin: 8px 0 12px; }
-#recaptcha-container:empty { display: none; margin: 0; }
 .app { display: none; height: 100vh; }
 .sidebar { position: fixed; left: 0; top: 0; bottom: 0; width: 240px; background: var(--sidebar); color: #e2e8f0; overflow-y: auto; z-index: 50; }
 .logo { padding: 20px; font-size: 18px; font-weight: 700; border-bottom: 1px solid #334155; }
@@ -69,7 +69,7 @@ th { background: #f8fafc; font-weight: 600; color: var(--muted); font-size: 12px
     Пошаговая инструкция: <strong>FIREBASE_SETUP.md</strong>. Пока стоят заглушки, вход недоступен, сайт при этом работает без ошибок.
   </div>
   <div class="auth-box" id="login-form">
-    <h1>АвтоДилер Онлайн</h1>
+    <h1>АвтоМастер Онлайн</h1>
     <p>Вход в программу</p>
     <div class="auth-switch">
       <button type="button" class="active" id="email-tab-login">Email</button>
@@ -120,29 +120,36 @@ th { background: #f8fafc; font-weight: 600; color: var(--muted); font-size: 12px
 
   <div class="auth-box" id="phone-form" style="display:none;">
     <h1>Вход по телефону</h1>
-    <p>Регистрация и вход по SMS-коду</p>
+    <p>Регистрация и вход по номеру +7</p>
     <div class="auth-switch">
       <button type="button" id="show-email-from-phone">Email</button>
       <button type="button" class="active" id="phone-tab-phone">Телефон</button>
+    </div>
+    <div class="auth-notice" id="phone-api-notice">
+      Вход по телефону ещё не подключён. Укажите адрес сервера в <strong>PHONE_AUTH_API_URL</strong> в файле <strong>firebase-config.js</strong>.
+      Инструкция: <strong>PHONE_AUTH_SETUP.md</strong>.
     </div>
     <div class="phone-row">
       <div class="phone-prefix">+7</div>
       <input type="tel" id="phone-number" placeholder="900 123 45 67" inputmode="numeric" autocomplete="tel">
     </div>
-    <div id="recaptcha-container"></div>
-    <button type="button" id="phone-btn">Получить код</button>
+    <input type="text" id="phone-name" placeholder="Имя (необязательно)" autocomplete="name">
+    <button type="button" class="btn-telegram" id="phone-telegram-btn">Получить код в Telegram (бесплатно)</button>
+    <button type="button" class="btn-secondary" id="phone-sms-btn">Получить код по SMS</button>
     <div class="auth-error" id="phone-error"></div>
     <div class="auth-ok" id="phone-ok"></div>
     <div class="link" id="show-login-from-phone">Войти по email</div>
   </div>
 
   <div class="auth-box" id="phone-code-form" style="display:none;">
-    <h1>Код из SMS</h1>
-    <p>Введите код, отправленный на <strong id="phone-code-target"></strong></p>
-    <input type="text" id="sms-code" placeholder="6-значный код" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
-    <button type="button" id="code-btn">Подтвердить код</button>
+    <h1>Код подтверждения</h1>
+    <p id="phone-code-help">Введите код для номера <strong id="phone-code-target"></strong></p>
+    <p class="auth-hint" id="phone-code-hint"></p>
+    <input type="text" id="sms-code" placeholder="6-значный код" inputmode="numeric" autocomplete="one-time-code">
+    <button type="button" id="code-btn">Войти</button>
     <div class="auth-error" id="code-error"></div>
     <div class="auth-ok" id="code-ok"></div>
+    <div class="link" id="phone-open-bot" style="display:none;">Открыть Telegram ещё раз</div>
     <div class="link" id="show-phone-from-code">Изменить номер</div>
   </div>
   </div>
@@ -150,7 +157,7 @@ th { background: #f8fafc; font-weight: 600; color: var(--muted); font-size: 12px
 
 <div class="app" id="app">
   <aside class="sidebar">
-    <div class="logo">АвтоДилер Онлайн</div>
+    <div class="logo">АвтоМастер Онлайн</div>
     <div class="nav-item active" data-page="home">Главная</div>
     <div class="nav-item" data-page="zapis">Запись</div>
     <div class="nav-item" data-page="orders">Заказ-наряды</div>
@@ -164,7 +171,7 @@ th { background: #f8fafc; font-weight: 600; color: var(--muted); font-size: 12px
   </aside>
   <div class="main">
     <header class="topbar">
-      <div>АвтоДилер Онлайн <span id="current-user" style="font-size:13px;color:#64748b;margin-left:12px;"></span><span id="verify-status" class="verify-status"></span></div>
+      <div>АвтоМастер Онлайн <span id="current-user" style="font-size:13px;color:#64748b;margin-left:12px;"></span><span id="verify-status" class="verify-status"></span></div>
       <button type="button" id="logout-btn" style="background:none;border:none;color:#64748b;cursor:pointer;">Выйти</button>
     </header>
     <div class="content">

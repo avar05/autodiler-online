@@ -1,6 +1,10 @@
-# АвтоДилер Онлайн
+# АвтоМастер Онлайн
 
-Прототип программы для автосервиса. Сайт публикуется на GitHub Pages:
+Прототип программы для автосервиса. Сайт публикуется на Firebase Hosting:
+
+https://avtomaster-online.web.app/
+
+Зеркало на GitHub Pages:
 
 https://avar05.github.io/autodiler-online/
 
@@ -9,6 +13,8 @@ https://avar05.github.io/autodiler-online/
 Регистрация и вход работают через Firebase Authentication:
 
 - email и пароль, с подтверждением почты и сбросом пароля;
-- телефон и SMS-код.
+- телефон `+7` через Telegram-бота (бесплатно) или SMS.ru.
 
-Пока Firebase не настроен, откройте [FIREBASE_SETUP.md](FIREBASE_SETUP.md) и вставьте свой `firebaseConfig` в [firebase-config.js](firebase-config.js).
+Пока Firebase не настроен, откройте [FIREBASE_SETUP.md](FIREBASE_SETUP.md) и проверьте `firebaseConfig` в [firebase-config.js](firebase-config.js).
+
+Чтобы включить вход по телефону, разверните `/api` на Vercel и укажите `PHONE_AUTH_API_URL`. Пошагово: [PHONE_AUTH_SETUP.md](PHONE_AUTH_SETUP.md).

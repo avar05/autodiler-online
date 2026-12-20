@@ -22,3 +22,11 @@ window.FIREBASE_CONFIG = {
   appId: "1:535475078768:web:b40c55aae51b3a08fcd6b5",
   measurementId: "G-VD330YQQNV"
 };
+
+/**
+ * URL сервера входа по телефону (Vercel), без завершающего слэша.
+ * Пример: "https://avtomaster-online-api.vercel.app"
+ * Пока строка пустая, вкладка «Телефон» покажет понятное уведомление.
+ * Инструкция: PHONE_AUTH_SETUP.md
+ */
+window.PHONE_AUTH_API_URL = "";
