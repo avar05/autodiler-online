@@ -117,3 +117,38 @@ tr.clickable:hover { background: #f8fafc; }
   .print-sheet table { width: 100%; border-collapse: collapse; }
   .print-sheet th, .print-sheet td { border: 1px solid #ccc; padding: 6px; }
 }
+
+/* Status extras */
+.status-wait { background: #ffedd5; color: #9a3412; }
+
+/* Searchable Combobox */
+.cb-input { background-image: linear-gradient(45deg, transparent 50%, #64748b 50%), linear-gradient(135deg, #64748b 50%, transparent 50%); background-position: calc(100% - 14px) 50%, calc(100% - 9px) 50%; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; padding-right: 28px !important; }
+.cb-dropdown { position: fixed; z-index: 1200; background: #fff; border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 28px rgba(15,23,42,.18); overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4px; }
+.cb-group { padding: 6px 10px 3px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: #f8fafc; border-radius: 6px; margin: 2px 0; }
+.cb-item { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 8px 10px; border-radius: 7px; cursor: pointer; font-size: 14px; color: var(--text); }
+.cb-item:hover, .cb-item.active { background: #eff6ff; color: #1d4ed8; }
+.cb-label { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cb-meta { font-size: 12px; color: var(--muted); white-space: nowrap; flex-shrink: 0; max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
+.cb-item.active .cb-meta { color: #3b82f6; }
+.cb-empty, .cb-more { padding: 8px 10px; font-size: 12.5px; color: var(--muted); text-align: center; }
+
+/* VIN input + decode button + hint chips */
+.vin-row { display: flex; gap: 6px; align-items: stretch; }
+.vin-row input { flex: 1; min-width: 0; text-transform: uppercase; }
+.vin-row .btn { white-space: nowrap; padding: 6px 10px; font-size: 13px; }
+.vin-hint { margin: 8px 0 4px; padding: 9px 12px; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; font-size: 13px; color: #1e3a8a; line-height: 1.45; }
+.vin-hint.error { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+.vin-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.chip-btn { border: 1px solid #93c5fd; background: white; color: #1d4ed8; border-radius: 999px; padding: 4px 10px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.chip-btn:hover, .chip-btn.active { background: #2563eb; color: white; border-color: #2563eb; }
+
+/* Car cards inside client modal */
+.car-edit-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 10px; background: #f8fafc; }
+.car-edit-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 13px; font-weight: 600; color: var(--text); }
+.inline-hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.btn-sm { padding: 5px 9px; font-size: 12.5px; }
+.table-container input, .table-container select { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 13.5px; width: 100%; min-width: 64px; background: white; }
+.table-container input[data-key="name"] { min-width: 180px; }
+.table-container input[data-key="qty"], .table-container input[data-key="discount"] { max-width: 72px; }
+.table-container input[data-key="price"] { max-width: 105px; }
+.order-car-picker { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
