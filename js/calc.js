@@ -4,7 +4,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  const ORDER_STATUSES = ["Черновик", "Новый", "В работе", "Ожидание запчастей", "Готов", "Выполнен", "Выдан", "Проведен", "Закрыт", "Отменён"];
+  const ORDER_STATUSES = ["Черновик", "Калькуляция", "Новый", "В работе", "Ожидание запчастей", "Готов", "Выполнен", "Выдан", "Проведен", "Закрыт", "Отменён"];
   const ENTERPRISES = ["ИП Исаев Магомед Исаевич", "Akpp-one"];
   const WARRANTY_SOON_DAYS = 30;
 
@@ -289,7 +289,7 @@
     if (!order) return false;
     if (order.status === "Отменен" || order.status === "Отменён") return false;
     if (includeDraftsAndPosted) return true;
-    return ["Проведен", "Выдан", "Готов", "Выполнен", "Закрыт"].includes(order.status);
+    return ["Проведен", "Проведён", "Выдан", "Готов", "Выполнен", "Закрыт"].includes(order.status);
   }
 
   function salaryForExecutor(orders, employee, includeDraftsAndPosted) {

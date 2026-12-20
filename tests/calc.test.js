@@ -63,6 +63,9 @@ describe("order numbers and reports", () => {
     assert.equal(calc.reportIncludesOrder({ status: "Черновик" }, true), true);
     assert.equal(calc.reportIncludesOrder({ status: "Проведен" }, false), true);
     assert.equal(calc.reportIncludesOrder({ status: "Отменен" }, true), false);
+    assert.ok(calc.ORDER_STATUSES.includes("Калькуляция"));
+    assert.equal(calc.reportIncludesOrder({ status: "Калькуляция" }, false), false);
+    assert.equal(calc.reportIncludesOrder({ status: "Калькуляция" }, true), true);
   });
 });
 

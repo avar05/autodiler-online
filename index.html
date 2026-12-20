@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>АвтоМастер Онлайн</title>
-<link rel="stylesheet" href="css/app.css?v=20261220-2330">
+<link rel="stylesheet" href="css/app.css?v=20261220-2340">
 </head>
 <body>
 <div id="auth-screen">
@@ -117,14 +117,18 @@
   <aside class="sidebar" id="sidebar">
     <div class="logo">АвтоМастер Онлайн</div>
     <div class="nav-item" data-page="home">Главная</div>
-    <div class="nav-group">Сервис</div>
-    <div class="nav-item active" data-page="orders">Заказ-наряды</div>
-    <div class="nav-item" data-page="warranties">Гарантии</div>
-    <div class="nav-item" data-page="appointments">Запись на ремонт</div>
+    <div class="nav-section nav-has-flyout" data-flyout="service">
+      <div class="nav-group"><span>Сервис</span><span class="nav-group-arrow" aria-hidden="true">›</span></div>
+      <div class="nav-item active" data-page="orders">Заказ-наряды</div>
+      <div class="nav-item" data-page="warranties">Гарантии</div>
+      <div class="nav-item" data-page="appointments">Запись на ремонт</div>
+    </div>
     <div class="nav-group">CRM</div>
     <div class="nav-item" data-page="clients">Клиенты и Автомобили</div>
-    <div class="nav-group">Склад</div>
-    <div class="nav-item" data-page="parts">Номенклатура</div>
+    <div class="nav-section nav-has-flyout" data-flyout="warehouse">
+      <div class="nav-group"><span>Склад</span><span class="nav-group-arrow" aria-hidden="true">›</span></div>
+      <div class="nav-item" data-page="parts">Номенклатура</div>
+    </div>
     <div class="nav-group">Справочники</div>
     <div class="nav-item" data-page="works">Работы (Прайс)</div>
     <div class="nav-item" data-page="employees">Исполнители</div>
@@ -170,8 +174,8 @@
 </div>
 <div id="print-root"></div>
 
-<script src="firebase-config.js?v=20261220-2330"></script>
-<script src="js/calc.js?v=20261220-2330"></script>
-<script type="module" src="app.js?v=20261220-2330"></script>
+<script src="firebase-config.js?v=20261220-2340"></script>
+<script src="js/calc.js?v=20261220-2340"></script>
+<script type="module" src="app.js?v=20261220-2340"></script>
 </body>
 </html>

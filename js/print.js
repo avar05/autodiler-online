@@ -1,5 +1,5 @@
-import { escapeHtml, formatDate, formatMoney, carLabel } from "./ui.js?v=20261220-2330";
-import { DEFAULT_WARRANTY_TEXT } from "./defaults.js?v=20261220-2330";
+import { escapeHtml, formatDate, formatMoney, carLabel } from "./ui.js?v=20261220-2340";
+import { DEFAULT_WARRANTY_TEXT } from "./defaults.js?v=20261220-2340";
 
 function safeNum(v) {
   const n = Number(v);
@@ -70,6 +70,10 @@ export function buildPrintHtml(kind, order, extras) {
     "<h1>АвтоМастер Онлайн</h1>" +
     (enterpriseTitle ? "<p>" + escapeHtml(enterpriseTitle) + "</p>" : "");
 
+  if (kind === "invoice") {
+    const ent = safeOrder.enterprise || (extras && Array.isArray(extras.enterprises) && extras.enterprises[0]) || "";
+    return buildInvoiceHtml(Object.assign({}, safeOrder, { _payments: payments }), ent);
+  }
   if (kind === "warranty") {
     return (
       '<div class="print-sheet">' + header +
@@ -134,6 +138,89 @@ export function buildPrintHtml(kind, order, extras) {
     "<p style='margin-top:20px'>Подпись клиента _____________ &nbsp;&nbsp; Подпись исполнителя _____________</p>" +
     "</div>"
   );
+}
+
+
+export function buildInvoiceHtml(order, enterprise) {
+  const calc = window.AmoCalc;
+  const safeOrder = order || {};
+  const car = safeOrder.car || {};
+  const payments = Array.isArray(safeOrder._payments) ? safeOrder._payments : [];
+  const totals = calc.orderTotals(safeOrder, payments.length ? payments : undefined);
+  const supplier = enterprise || safeOrder.enterprise || "АвтоМастер Онлайн";
+  const invoiceDate = formatDate(safeOrder.closedAt || safeOrder.acceptedAt || new Date());
+  const rows = [];
+  (safeOrder.works || []).forEach((w) => {
+    rows.push({
+      name: w.name || "Работа",
+      unit: "усл.",
+      qty: safeNum(w.qty),
+      price: safeNum(w.price),
+      discount: safeNum(w.discount),
+      sum: calc.lineTotal(w.qty, w.price, w.discount)
+    });
+  });
+  (safeOrder.parts || []).forEach((pt) => {
+    const title = [pt.name || "Товар / запчасть", pt.sku ? "(" + pt.sku + ")" : ""].filter(Boolean).join(" ");
+    rows.push({
+      name: title,
+      unit: pt.unit || "шт",
+      qty: safeNum(pt.qty),
+      price: safeNum(pt.price),
+      discount: safeNum(pt.discount),
+      sum: calc.lineTotal(pt.qty, pt.price, pt.discount)
+    });
+  });
+
+  const tableHtml = rows.length
+    ? "<table><thead><tr><th>№</th><th>Наименование товара (работы, услуги)</th><th>Ед.</th><th>Кол-во</th><th>Цена</th><th>Скидка %</th><th>Сумма</th></tr></thead><tbody>" +
+      rows.map((row, idx) =>
+        "<tr>" +
+          "<td>" + (idx + 1) + "</td>" +
+          "<td>" + escapeHtml(row.name) + "</td>" +
+          "<td>" + escapeHtml(row.unit) + "</td>" +
+          "<td>" + escapeHtml(row.qty) + "</td>" +
+          "<td>" + escapeHtml(formatMoney(row.price)) + "</td>" +
+          "<td>" + escapeHtml(row.discount) + "</td>" +
+          "<td>" + escapeHtml(formatMoney(row.sum)) + "</td>" +
+        "</tr>"
+      ).join("") +
+      "</tbody></table>"
+    : "<p>Нет позиций в счёте</p>";
+
+  return (
+    '<div class="print-sheet invoice-sheet">' +
+      '<div class="invoice-head">' +
+        '<div>' +
+          '<h1>Счёт-фактура / Счёт на оплату</h1>' +
+          '<p><strong>№ ' + escapeHtml(safeOrder.number || "—") + '</strong> от ' + escapeHtml(invoiceDate) + '</p>' +
+        '</div>' +
+      '</div>' +
+      '<div class="invoice-parties">' +
+        '<p><strong>Поставщик (Исполнитель):</strong> ' + escapeHtml(supplier) + '</p>' +
+        '<p><strong>Покупатель (Заказчик):</strong> ' + escapeHtml(safeOrder.clientName || "—") + (safeOrder.clientPhone ? ", тел. " + escapeHtml(safeOrder.clientPhone) : "") + '</p>' +
+        '<p><strong>Автомобиль:</strong> ' + escapeHtml(fullCarLine(car)) + (car.vin ? " · VIN: " + escapeHtml(car.vin) : "") + '</p>' +
+        '<p><strong>Основание:</strong> Заказ-наряд ' + escapeHtml(safeOrder.number || "—") + ' от ' + escapeHtml(formatDate(safeOrder.acceptedAt)) + '</p>' +
+      '</div>' +
+      tableHtml +
+      '<div class="invoice-summary">' +
+        '<p>Всего наименований: <strong>' + rows.length + '</strong> · Работы: ' + escapeHtml(formatMoney(totals.worksSum)) + ' · Запчасти: ' + escapeHtml(formatMoney(totals.partsSum)) + '</p>' +
+        (totals.discountTotal > 0 ? '<p>Сумма скидки: ' + escapeHtml(formatMoney(totals.discountTotal)) + '</p>' : '') +
+        '<p class="invoice-total-line"><strong>Итого к оплате: ' + escapeHtml(formatMoney(totals.total)) + '</strong> (Без налога НДС)</p>' +
+        '<p>Оплачено: ' + escapeHtml(formatMoney(totals.paid)) + ' · К доплате: <strong>' + escapeHtml(formatMoney(Math.max(0, totals.balance))) + '</strong></p>' +
+      '</div>' +
+      '<div class="invoice-signs">' +
+        '<p>Руководитель _______________________ &nbsp;&nbsp;&nbsp; Бухгалтер _______________________</p>' +
+        '<p style="margin-top:14px">Заказчик _______________________ &nbsp;&nbsp;&nbsp; М.П.</p>' +
+      '</div>' +
+    '</div>'
+  );
+}
+
+export function printInvoice(order, enterprise) {
+  const root = document.getElementById("print-root");
+  root.innerHTML = buildInvoiceHtml(order, enterprise);
+  window.print();
 }
 
 export function printOrder(kind, order, extras) {

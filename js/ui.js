@@ -107,6 +107,7 @@ export function downloadExcel(filename, headers, rows) {
 export function statusClass(status) {
   const map = {
     "Черновик": "status-draft",
+    "Калькуляция": "status-calc",
     "Новый": "status-new",
     "В работе": "status-work",
     "Ожидание запчастей": "status-wait",
@@ -114,6 +115,7 @@ export function statusClass(status) {
     "Выполнен": "status-done",
     "Выдан": "status-issued",
     "Проведен": "status-done",
+    "Проведён": "status-done",
     "Закрыт": "status-done",
     "Отменен": "status-cancel",
     "Отменён": "status-cancel",

@@ -1,17 +1,17 @@
-import { COLLECTIONS, DEFAULT_POSTS, DEFAULT_WARRANTY_TEXT, DEFAULT_WARRANTY_TEMPLATES } from "./defaults.js?v=20261220-2330";
+import { COLLECTIONS, DEFAULT_POSTS, DEFAULT_WARRANTY_TEXT, DEFAULT_WARRANTY_TEMPLATES } from "./defaults.js?v=20261220-2340";
 import {
   initDb, stopDb, listenCollection, listenDoc, saveDoc, removeDoc, ensureSeedData, newId
-} from "./db.js?v=20261220-2330";
+} from "./db.js?v=20261220-2340";
 import {
   escapeHtml, formatMoney, formatDate, toast, carLabel, matchesQuery, paginate, pagerHtml,
   downloadCsv, downloadExcel, statusClass, openModal, closeModal, field
-} from "./ui.js?v=20261220-2330";
-import { printOrder } from "./print.js?v=20261220-2330";
+} from "./ui.js?v=20261220-2340";
+import { printOrder, buildInvoiceHtml, printInvoice } from "./print.js?v=20261220-2340";
 import {
   getMakeOptions, getModelOptions, getTransmissionOptions, getYearOptions, getColorOptions,
   decodeVin, decodeVinOffline, validateVin, normalizeVin
-} from "./car-catalog.js?v=20261220-2330";
-import { attachCombobox, closeCombobox, initComboboxGlobals } from "./combobox.js?v=20261220-2330";
+} from "./car-catalog.js?v=20261220-2340";
+import { attachCombobox, closeCombobox, initComboboxGlobals } from "./combobox.js?v=20261220-2340";
 
 const calc = window.AmoCalc;
 
@@ -45,6 +45,7 @@ const state = {
     clientsQuery: "",
     clientsPage: 1,
     partsQuery: "",
+    partsStock: "",
     partsPage: 1,
     worksQuery: "",
     warrantyQuery: "",
@@ -120,6 +121,7 @@ function resetState() {
     clientsQuery: "",
     clientsPage: 1,
     partsQuery: "",
+    partsStock: "",
     partsPage: 1,
     worksQuery: "",
     warrantyQuery: "",
@@ -266,6 +268,8 @@ function emptyOrder() {
     number: calc.nextOrderNumber(state.workOrders),
     acceptedAt: today,
     closedAt: "",
+    createdAt: new Date().toISOString(),
+    postedAt: "",
     status: "Новый",
     enterprise: enterprisesList()[0],
     clientId: "",
@@ -456,6 +460,15 @@ function renderOrders() {
       '<input type="search" data-filter="ordersQuery" placeholder="Поиск по номеру, клиенту, телефону, авто, КПП" value="' + escapeHtml(state.filters.ordersQuery) + '">' +
       '<button class="btn" data-action="new-order">Создать заказ-наряд</button>' +
     "</div>" +
+    '<div class="quick-filter-pills">' +
+      [
+        ["", "Все"],
+        ["В работе", "В работе"],
+        ["Калькуляция", "Калькуляции"],
+        ["Готов", "Готов"],
+        ["Выполнен", "Выполнен"]
+      ].map((item) => '<button type="button" class="quick-pill ' + (state.filters.ordersStatus === item[0] ? "active" : "") + '" data-action="quick-order-status" data-status="' + escapeHtml(item[0]) + '">' + escapeHtml(item[1]) + "</button>").join("") +
+    "</div>" +
     '<div class="filters">' +
       '<input type="date" data-filter="ordersFrom" value="' + escapeHtml(state.filters.ordersFrom) + '">' +
       '<input type="date" data-filter="ordersTo" value="' + escapeHtml(state.filters.ordersTo) + '">' +
@@ -463,14 +476,14 @@ function renderOrders() {
       '<select data-filter="ordersEnterprise"><option value="">Все предприятия</option>' + enterprisesList().map((item) => '<option ' + (state.filters.ordersEnterprise === item ? "selected" : "") + ">" + escapeHtml(item) + "</option>").join("") + "</select>" +
       '<label><input type="checkbox" data-filter="ordersDebt" ' + (state.filters.ordersDebt ? "checked" : "") + "> Задолженность</label>" +
     "</div>" +
-    '<div class="table-container"><table class="orders-table"><thead><tr><th class="col-nowrap">№</th><th class="col-nowrap">Дата</th><th class="col-client">Клиент</th><th class="col-car">Автомобиль</th><th class="col-nowrap">Статус</th><th class="col-num">Сумма</th><th class="col-num">Оплачено</th><th class="col-num">Долг</th></tr></thead><tbody>' +
+    '<div class="table-container"><table class="orders-table"><thead><tr><th class="col-nowrap">№</th><th class="col-nowrap">Дата</th><th class="col-client">Клиент</th><th class="col-car">Автомобиль</th><th class="col-nowrap">Статус</th><th class="col-num">Сумма</th><th class="col-num">Оплачено</th><th class="col-num">Долг</th><th class="col-actions"></th></tr></thead><tbody>' +
     (rows.map((order) => {
       refreshOrderMoney(order);
       const debtClass = order.balance > 0.009 ? "col-num money-debt" : "col-num";
       const rowClass = selected && selected.id === order.id ? "clickable row-active" : "clickable";
       const isDraft = state.draftOrder && state.draftOrder.id === order.id;
       const extLink = isDraft ? "" : '<a class="row-ext-link" href="#order/' + encodeURIComponent(order.id) + '" target="_blank" rel="noopener" title="Открыть в новом окне" data-no-row-open="1">↗</a>';
-      return '<tr class="' + rowClass + '" data-action="open-order" data-id="' + escapeHtml(order.id) + '">' +
+      return '<tr class="' + rowClass + '" data-order-row="1" data-action="open-order" data-id="' + escapeHtml(order.id) + '">' +
         '<td class="col-nowrap"><strong>' + escapeHtml(order.number) + "</strong>" + extLink + "</td>" +
         '<td class="col-nowrap">' + formatDate(order.acceptedAt) + "</td>" +
         '<td class="col-client"><div>' + escapeHtml(order.clientName || "—") + "</div>" + (order.clientPhone ? "<div class='muted'>" + escapeHtml(order.clientPhone) + "</div>" : "") + "</td>" +
@@ -479,8 +492,9 @@ function renderOrders() {
         '<td class="col-num">' + formatMoney(order.total) + "</td>" +
         '<td class="col-num">' + formatMoney(order.paid) + "</td>" +
         '<td class="' + debtClass + '">' + formatMoney(order.balance) + "</td>" +
+        '<td class="col-actions"><button type="button" class="btn-row-menu" data-action="order-row-menu" data-id="' + escapeHtml(order.id) + '" title="Действия" aria-label="Действия">⋯</button></td>' +
       "</tr>";
-    }).join("") || '<tr><td colspan="8">Заказ-нарядов пока нет</td></tr>') +
+    }).join("") || '<tr><td colspan="9">Заказ-нарядов пока нет</td></tr>') +
     "</tbody></table></div>";
   const drawer = selected ? renderOrderEditor(selected, animateDrawer, false) : "";
   return '<h1 class="page-title">Сервис → Заказ-наряды</h1>' + list + drawer;
@@ -581,7 +595,7 @@ function renderOrderTab(order) {
   if (state.orderTab === "payments") return renderPaymentsTab(order);
   if (state.orderTab === "warranty") return renderWarrantyTab(order);
   if (state.orderTab === "print") {
-    return '<div class="toolbar"><button class="btn" data-action="print-order" data-kind="order">Заказ-наряд</button><button class="btn" data-action="print-order" data-kind="warranty">Гарантийный талон</button><button class="btn" data-action="print-order" data-kind="inspect">Акт осмотра ТС</button></div>';
+    return '<div class="toolbar"><button class="btn" data-action="print-order" data-kind="order">Заказ-наряд</button><button class="btn" data-action="print-invoice">Счёт-фактура</button><button class="btn" data-action="print-order" data-kind="warranty">Гарантийный талон</button><button class="btn" data-action="print-order" data-kind="inspect">Акт осмотра ТС</button></div>';
   }
   order.car = Object.assign(emptyCar(), order.car || {});
   const client = clientById(order.clientId);
@@ -809,12 +823,29 @@ function renderClientDrawer(client) {
 }
 
 function renderParts() {
-  const filtered = state.partsCatalog.filter((part) => matchesQuery([part.name, part.sku, part.originalNumber, part.manufacturerNumber, part.barcode, part.manufacturer, part.group].join(" "), state.filters.partsQuery))
-    .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "ru"));
+  const stockMode = state.filters.partsStock || "";
+  const filtered = state.partsCatalog.filter((part) => {
+    if (!matchesQuery([part.name, part.sku, part.originalNumber, part.manufacturerNumber, part.barcode, part.manufacturer, part.group].join(" "), state.filters.partsQuery)) return false;
+    const qty = calc.num(part.stock);
+    if (stockMode === "in" && !(qty > 0)) return false;
+    if (stockMode === "low" && !(qty <= 1)) return false;
+    return true;
+  }).sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "ru"));
   const page = paginate(filtered, state.filters.partsPage, 50);
   return (
     '<h1 class="page-title">Склад → Номенклатура</h1>' +
-    '<div class="toolbar"><input type="search" data-filter="partsQuery" placeholder="Название, ориг. номер, номер производителя, штрихкод, производитель, группа" value="' + escapeHtml(state.filters.partsQuery) + '"><button class="btn" data-action="new-part">Добавить позицию</button></div>' +
+    '<div class="toolbar">' +
+      '<input type="search" data-filter="partsQuery" placeholder="Название, ориг. номер, номер производителя, штрихкод, производитель, группа" value="' + escapeHtml(state.filters.partsQuery) + '">' +
+      '<button class="btn btn-secondary" data-action="stock-intake">Оприходование</button>' +
+      '<button class="btn" data-action="new-part">Добавить позицию</button>' +
+    '</div>' +
+    '<div class="quick-filter-pills">' +
+      [
+        ["", "Весь склад"],
+        ["in", "В наличии"],
+        ["low", "Заканчиваются / нет (≤ 1)"]
+      ].map((item) => '<button type="button" class="quick-pill ' + (stockMode === item[0] ? "active" : "") + '" data-action="parts-stock-filter" data-stock="' + escapeHtml(item[0]) + '">' + escapeHtml(item[1]) + "</button>").join("") +
+    '</div>' +
     '<div class="table-container"><table><thead><tr><th>Наименование</th><th>Ориг. номер</th><th>Производитель</th><th>Закупка</th><th>Продажа</th><th>Приход</th><th>Расход</th><th>Остаток</th><th>Мин.</th><th></th></tr></thead><tbody>' +
     (page.rows.map((part) => "<tr><td>" + escapeHtml(part.name) + "<div class='muted'>" + escapeHtml(part.group || "") + "</div></td><td>" + escapeHtml(part.originalNumber || part.sku || "") + "</td><td>" + escapeHtml(part.manufacturer || "") + "</td><td>" + formatMoney(part.purchasePrice) + "</td><td>" + formatMoney(part.salePrice) + "</td><td>" + escapeHtml(part.receipts || 0) + "</td><td>" + escapeHtml(part.issues || 0) + "</td><td>" + escapeHtml(part.stock || 0) + " " + escapeHtml(part.unit || "") + "</td><td>" + escapeHtml(part.minStock || 0) + "</td><td><button class='btn btn-secondary btn-sm' data-action='edit-part' data-id='" + escapeHtml(part.id) + "'>Изм.</button></td></tr>").join("") || "<tr><td colspan='10'>Номенклатура пуста</td></tr>") +
     "</tbody></table></div>" + pagerHtml(page, "parts-page")
@@ -1087,6 +1118,7 @@ function collectOrderFromDom(order) {
 
 async function persistOrder(order) {
   collectOrderFromDom(order);
+  order.updatedAt = new Date().toISOString();
   await saveDoc("workOrders", order.id, order);
   if (state.draftOrder && state.draftOrder.id === order.id) state.draftOrder = null;
   toast("Заказ-наряд сохранён");
@@ -1492,40 +1524,45 @@ function openPaymentModal(order, defaultAmount) {
     field("Дата", '<input id="pay-date" type="date" value="' + calc.toIsoDate(new Date()) + '">') +
     field("Способ оплаты", '<select id="pay-method">' + PAYMENT_METHODS.map((m) => "<option>" + escapeHtml(m) + "</option>").join("") + "</select>") +
     field("Комментарий", '<input id="pay-comment" value="Оплата ' + escapeHtml(order.number) + '">') +
-    '<div class="toolbar" style="margin-top:12px"><button type="button" class="btn" data-action="save-payment">Сохранить оплату</button></div>'
+    '<div class="toolbar" style="margin-top:12px"><button type="button" class="btn" data-action="save-payment" data-order-id="' + escapeHtml(order.id) + '">Сохранить оплату</button></div>'
   );
 }
 
-function openAppointmentModal(date, time, postId) {
-  const existing = state.appointments.find((item) => item.date === date && item.time === time && item.postId === postId);
+function openAppointmentModal(date, time, postId, prefill) {
+  const existing = prefill ? null : state.appointments.find((item) => item.date === date && item.time === time && item.postId === postId);
   const posts = state.appSettings.posts || DEFAULT_POSTS;
   const timeList = slots();
-  const curDate = (existing && existing.date) || date;
-  const curTime = (existing && existing.time) || time;
-  const curPost = (existing && existing.postId) || postId;
-  const curMaster = (existing && existing.master) || "";
+  const src = existing || prefill || {};
+  const curDate = src.date || date;
+  const curPost = src.postId || postId || (posts[0] && posts[0].id) || "post-1";
+  let curTime = src.time || time || "10:00";
+  if (prefill && !src.time) {
+    const freeSlot = timeList.find((t) => !state.appointments.some((a) => a.date === curDate && a.time === t && a.postId === curPost));
+    if (freeSlot) curTime = freeSlot;
+  }
+  const curMaster = src.master || "";
   const modal = openModal(
     existing ? "Редактировать запись" : "Новая запись на ремонт",
-    '<input type="hidden" id="a-client-id" value="' + escapeHtml((existing && existing.clientId) || "") + '">' +
+    '<input type="hidden" id="a-client-id" value="' + escapeHtml(src.clientId || "") + '">' +
     '<div class="grid-3">' +
       field("Дата", '<input id="a-date" type="date" value="' + escapeHtml(curDate) + '">') +
       field("Время", '<select id="a-time">' + timeList.map((t) => "<option " + (t === curTime ? "selected" : "") + ">" + t + "</option>").join("") + "</select>") +
       field("Пост", '<select id="a-post">' + posts.map((p) => '<option value="' + escapeHtml(p.id) + '" ' + (p.id === curPost ? "selected" : "") + ">" + escapeHtml(p.name) + "</option>").join("") + "</select>") +
     "</div>" +
     '<div class="grid-2" style="margin-top:8px">' +
-      field("Клиент", '<input id="a-client" placeholder="Поиск клиента или введите имя" value="' + escapeHtml((existing && existing.clientName) || "") + '">') +
-      field("Телефон", '<input id="a-phone" placeholder="+7…" value="' + escapeHtml((existing && existing.phone) || "") + '">') +
+      field("Клиент", '<input id="a-client" placeholder="Поиск клиента или введите имя" value="' + escapeHtml(src.clientName || "") + '">') +
+      field("Телефон", '<input id="a-phone" placeholder="+7…" value="' + escapeHtml(src.phone || "") + '">') +
     "</div>" +
     '<div class="grid-2" style="margin-top:8px">' +
-      field("Марка", '<input id="a-make" placeholder="Марка" value="' + escapeHtml((existing && existing.carMake) || "") + '">') +
-      field("Модель", '<input id="a-model" placeholder="Модель" value="' + escapeHtml((existing && existing.carModel) || "") + '">') +
-      field("Госномер", '<input id="a-plate" placeholder="А123ВС777" value="' + escapeHtml((existing && existing.carPlate) || "") + '">') +
-      field("КПП (модель)", '<input id="a-trans" placeholder="8HP45, DQ200…" value="' + escapeHtml((existing && existing.carTransmission) || "") + '">') +
+      field("Марка", '<input id="a-make" placeholder="Марка" value="' + escapeHtml(src.carMake || "") + '">') +
+      field("Модель", '<input id="a-model" placeholder="Модель" value="' + escapeHtml(src.carModel || "") + '">') +
+      field("Госномер", '<input id="a-plate" placeholder="А123ВС777" value="' + escapeHtml(src.carPlate || "") + '">') +
+      field("КПП (модель)", '<input id="a-trans" placeholder="8HP45, DQ200…" value="' + escapeHtml(src.carTransmission || "") + '">') +
     "</div>" +
     (existing && existing.carLabel && !existing.carMake ? '<p class="inline-hint">Авто (старая запись): ' + escapeHtml(existing.carLabel) + "</p>" : "") +
     '<div class="grid-2" style="margin-top:8px">' +
       field("Мастер", '<select id="a-master"><option value="">—</option>' + state.employees.map((e) => "<option " + (e.fullName === curMaster ? "selected" : "") + ">" + escapeHtml(e.fullName) + "</option>").join("") + "</select>") +
-      field("Комментарий / причина", '<input id="a-comment" value="' + escapeHtml((existing && existing.comment) || "") + '">') +
+      field("Комментарий / причина", '<input id="a-comment" value="' + escapeHtml(src.comment || "") + '">') +
     "</div>" +
     '<div class="toolbar" style="margin-top:12px">' +
       '<button type="button" class="btn" data-action="save-appointment" data-id="' + escapeHtml((existing && existing.id) || "") + '">Сохранить</button>' +
@@ -1537,12 +1574,587 @@ function openAppointmentModal(date, time, postId) {
   bindModalComboboxes(modal);
 }
 
+
+function formatDateTime(value) {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return formatDate(value);
+  return d.toLocaleString("ru-RU", {
+    day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit"
+  });
+}
+
+function createNewOrder() {
+  const order = emptyOrder();
+  state.draftOrder = order;
+  state.standaloneOrder = false;
+  state.orderDrawerAnimate = !state.selectedOrderId || state.page !== "orders";
+  state.selectedOrderId = order.id;
+  state.orderTab = "info";
+  state.vinHint = null;
+  state.page = "orders";
+  clearOrderHash();
+  forceRender();
+}
+
+function openPartModal(partObj) {
+  const part = partObj || {};
+  const units = Array.from(new Set(PART_UNITS.concat(part.unit ? [part.unit] : [])));
+  const modal = openModal(
+    part.id ? "Редактировать позицию" : "Новая позиция номенклатуры",
+    '<div class="grid-2">' +
+      field("Наименование", '<input id="p-name" value="' + escapeHtml(part.name || "") + '">') +
+      field("Группа", '<input id="p-group" placeholder="Выберите или введите" value="' + escapeHtml(part.group || "") + '">') +
+      field("Оригинальный номер", '<input id="p-orig" value="' + escapeHtml(part.originalNumber || "") + '">') +
+      field("Номер производителя", '<input id="p-man" value="' + escapeHtml(part.manufacturerNumber || "") + '">') +
+      field("Штрихкод", '<input id="p-bar" value="' + escapeHtml(part.barcode || "") + '">') +
+      field("Производитель", '<input id="p-maker" placeholder="ZF, Aisin, VAG…" value="' + escapeHtml(part.manufacturer || "") + '">') +
+      field("Ед. изм.", '<select id="p-unit">' + units.map((u) => "<option " + ((part.unit || "шт") === u ? "selected" : "") + ">" + escapeHtml(u) + "</option>").join("") + "</select>") +
+      field("Склад", '<input id="p-warehouse" value="' + escapeHtml(part.warehouse || "Основной") + '">') +
+      field("Закупка", '<input id="p-buy" type="number" step="any" value="' + escapeHtml(part.purchasePrice || 0) + '">') +
+      field("Продажа", '<input id="p-sale" type="number" step="any" value="' + escapeHtml(part.salePrice || 0) + '">') +
+      field("Остаток", '<input id="p-stock" type="number" step="any" value="' + escapeHtml(part.stock || 0) + '">') +
+      field("Мин. остаток", '<input id="p-min" type="number" step="any" value="' + escapeHtml(part.minStock || 0) + '">') +
+    "</div>" +
+    '<div class="toolbar" style="margin-top:12px">' +
+      '<button type="button" class="btn" data-action="save-part" data-id="' + escapeHtml(part.id || "") + '">Сохранить</button>' +
+      (part.id ? '<button type="button" class="btn btn-danger" data-action="delete-part" data-id="' + escapeHtml(part.id) + '">Удалить</button>' : "") +
+    "</div>",
+    true
+  );
+  bindModalComboboxes(modal);
+}
+
+function openStockIntakeModal() {
+  const parts = state.partsCatalog.slice().sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "ru"));
+  const optionsHtml = parts.map((p) => {
+    const label = p.name + (p.originalNumber || p.sku ? " · " + (p.originalNumber || p.sku) : "") + " (остаток: " + calc.num(p.stock) + " " + (p.unit || "шт") + ")";
+    return '<option value="' + escapeHtml(p.id) + '">' + escapeHtml(label) + "</option>";
+  }).join("");
+  openModal(
+    "Оприходование / Приход на склад",
+    (parts.length
+      ? field("Позиция номенклатуры", '<select id="intake-part-id">' + optionsHtml + "</select>") +
+        '<div class="grid-2" style="margin-top:8px">' +
+          field("Количество (приход)", '<input id="intake-qty" type="number" step="any" min="0.01" value="1">') +
+          field("Цена закупки (необяз.)", '<input id="intake-buy" type="number" step="any" placeholder="Оставить текущую">') +
+        "</div>" +
+        '<div class="toolbar" style="margin-top:14px">' +
+          '<button type="button" class="btn" data-action="save-stock-intake">Оприходовать</button>' +
+          '<button type="button" class="btn btn-secondary" data-action="intake-new-part">+ Создать новую позицию</button>' +
+        "</div>"
+      : '<p class="muted" style="margin-bottom:12px">В номенклатуре пока нет позиций. Создайте первую позицию, чтобы оприходовать товар.</p>' +
+        '<div class="toolbar"><button type="button" class="btn" data-action="intake-new-part">+ Создать новую позицию</button></div>')
+  );
+}
+
+function isOrderPosted(order) {
+  return Boolean(order && ["Выполнен", "Проведен", "Проведён"].includes(order.status));
+}
+
+async function toggleOrderPosted(order) {
+  if (!order) return;
+  const posted = isOrderPosted(order);
+  const nextStatus = posted ? "В работе" : "Выполнен";
+  order.status = nextStatus;
+  if (!posted) {
+    order.postedAt = new Date().toISOString();
+    if (!order.closedAt) order.closedAt = calc.toIsoDate(new Date());
+  } else {
+    order.postedAt = "";
+  }
+  order.updatedAt = new Date().toISOString();
+  refreshOrderMoney(order);
+  await saveDoc("workOrders", order.id, order);
+  if (state.draftOrder && state.draftOrder.id === order.id) state.draftOrder = null;
+  toast(posted ? "Проведение снято: " + order.number : "Заказ-наряд проведён: " + order.number);
+}
+
+function openOrderHistoryModal(order) {
+  if (!order) return;
+  refreshOrderMoney(order);
+  const pays = paymentsFor(order.id).slice().sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+  const plate = (order.car && order.car.plate || "").trim().toLowerCase();
+  const vin = (order.car && order.car.vin || "").trim().toLowerCase();
+  const related = state.workOrders.filter((o) => {
+    if (o.id === order.id) return false;
+    if (order.clientId && o.clientId === order.clientId) return true;
+    if (order.clientName && o.clientName && o.clientName === order.clientName) return true;
+    if (plate && o.car && String(o.car.plate || "").trim().toLowerCase() === plate) return true;
+    if (vin && o.car && String(o.car.vin || "").trim().toLowerCase() === vin) return true;
+    return false;
+  }).sort((a, b) => String(b.acceptedAt || "").localeCompare(String(a.acceptedAt || "")));
+
+  const timeline = [];
+  timeline.push({ label: "Принят в работу (дата приёма)", date: formatDate(order.acceptedAt) });
+  if (order.createdAt) timeline.push({ label: "Создан в системе", date: formatDateTime(order.createdAt) });
+  if (order.updatedAt) timeline.push({ label: "Последнее обновление", date: formatDateTime(order.updatedAt) });
+  if (order.postedAt) timeline.push({ label: "Проведён", date: formatDateTime(order.postedAt) });
+  if (order.closedAt) timeline.push({ label: "Дата закрытия", date: formatDate(order.closedAt) });
+  timeline.push({ label: "Текущий статус: " + (order.status || "—"), date: order.responsible ? "Отв.: " + order.responsible : "" });
+
+  const paymentsHtml = pays.length
+    ? '<div class="history-timeline">' + pays.map((p) => {
+        const isRefund = p.type === "expense" || p.kind === "rko";
+        const kindLabel = isRefund ? "РКО (возврат)" : "ПКО (оплата)";
+        const amtStr = (isRefund ? "−" : "+") + formatMoney(p.amount);
+        return '<div class="history-event"><span><strong>' + escapeHtml(kindLabel) + "</strong> · " + escapeHtml(p.method || "—") + (p.comment ? " · " + escapeHtml(p.comment) : "") + '</span><span class="history-event-date">' + escapeHtml(formatDate(p.date)) + " · <strong>" + escapeHtml(amtStr) + "</strong></span></div>";
+      }).join("") + "</div>"
+    : '<p class="muted">Платежей по этому заказ-наряду пока нет</p>';
+
+  const relatedHtml = related.length
+    ? '<div class="history-orders-list">' + related.map((o) =>
+        '<button type="button" class="history-order-btn" data-action="history-open-order" data-id="' + escapeHtml(o.id) + '">' +
+          '<span><strong>' + escapeHtml(o.number) + "</strong> · " + escapeHtml(formatDate(o.acceptedAt)) + " · " + escapeHtml(carLabel(o.car)) + "</span>" +
+          '<span><span class="status ' + statusClass(o.status) + '">' + escapeHtml(o.status) + "</span> · " + escapeHtml(formatMoney(o.total)) + "</span>" +
+        "</button>"
+      ).join("") + "</div>"
+    : '<p class="muted">Других заказ-нарядов по этому клиенту / авто не найдено</p>';
+
+  openModal(
+    "История — " + order.number,
+    '<div class="history-section"><h3>События заказ-наряда</h3><div class="history-timeline">' +
+      timeline.map((ev) => '<div class="history-event"><span>' + escapeHtml(ev.label) + '</span><span class="history-event-date">' + escapeHtml(ev.date) + "</span></div>").join("") +
+    "</div></div>" +
+    '<div class="history-section"><h3>Платежи и возвраты (' + pays.length + ")</h3>" + paymentsHtml + "</div>" +
+    '<div class="history-section"><h3>Предыдущие заказ-наряды клиента / авто (' + related.length + ")</h3>" + relatedHtml + "</div>",
+    true
+  );
+}
+
+function openRefundModal(order) {
+  if (!order) return;
+  refreshOrderMoney(order);
+  const paidAmt = order.paid > 0 ? calc.money(order.paid) : "";
+  openModal(
+    "Создать возврат (РКО) — " + order.number,
+    '<p class="muted" style="margin-bottom:10px">Оплачено по заказ-наряду: <strong>' + escapeHtml(formatMoney(order.paid)) + "</strong> · Итого: " + escapeHtml(formatMoney(order.total)) + "</p>" +
+    field("Сумма возврата", '<input id="refund-amount" type="number" step="0.01" min="0.01" value="' + escapeHtml(paidAmt) + '">') +
+    field("Дата", '<input id="refund-date" type="date" value="' + calc.toIsoDate(new Date()) + '">') +
+    field("Способ возврата", '<select id="refund-method">' + PAYMENT_METHODS.map((m) => "<option>" + escapeHtml(m) + "</option>").join("") + "</select>") +
+    field("Причина / комментарий", '<input id="refund-comment" value="Возврат по ' + escapeHtml(order.number) + '">') +
+    '<div class="toolbar" style="margin-top:12px"><button type="button" class="btn btn-danger" data-action="save-refund" data-order-id="' + escapeHtml(order.id) + '">Оформить возврат</button></div>'
+  );
+}
+
+function openClientCardModal(client) {
+  if (!client) return;
+  const orders = state.workOrders.filter((o) => o.clientId === client.id || (client.name && o.clientName === client.name))
+    .sort((a, b) => String(b.acceptedAt || "").localeCompare(String(a.acceptedAt || "")));
+  const revenue = orders.reduce((sum, o) => sum + calc.num(o.total), 0);
+  const balance = orders.reduce((sum, o) => sum + calc.num(o.balance), 0);
+  openModal(
+    "Клиент: " + (client.name || "Без имени"),
+    '<div class="toolbar" style="margin-bottom:10px">' +
+      '<button type="button" class="btn" data-action="modal-edit-client" data-id="' + escapeHtml(client.id) + '">Редактировать клиента</button>' +
+    "</div>" +
+    '<p><strong>Тип:</strong> ' + escapeHtml(client.type || "Физ. лицо") +
+      (client.phone ? " · <strong>Тел.:</strong> " + escapeHtml(client.phone) : "") +
+      (client.email ? " · <strong>Email:</strong> " + escapeHtml(client.email) : "") +
+      (client.inn ? " · <strong>ИНН:</strong> " + escapeHtml(client.inn) : "") +
+    "</p>" +
+    '<p style="margin-top:6px">Скидка: <strong>' + escapeHtml(client.discount || 0) + '%</strong> · Выручка: <strong>' + escapeHtml(formatMoney(revenue)) + '</strong> · Долг: <strong>' + escapeHtml(formatMoney(balance)) + "</strong></p>" +
+    '<div class="history-section" style="margin-top:14px"><h3>Автомобили</h3>' +
+      ((client.cars && client.cars.length)
+        ? '<ul style="padding-left:18px;font-size:13.5px;line-height:1.6">' + client.cars.map((car) => "<li>" + escapeHtml(carLabel(car) + (car.year ? " · " + car.year : "") + (car.color ? " · " + car.color : "") + (car.transmission ? " · КПП: " + car.transmission : "")) + "</li>").join("") + "</ul>"
+        : '<p class="muted">Нет автомобилей</p>') +
+    "</div>" +
+    '<div class="history-section"><h3>Заказ-наряды (' + orders.length + ")</h3>" +
+      (orders.length
+        ? '<div class="history-orders-list">' + orders.map((o) =>
+            '<button type="button" class="history-order-btn" data-action="history-open-order" data-id="' + escapeHtml(o.id) + '">' +
+              '<span><strong>' + escapeHtml(o.number) + "</strong> · " + escapeHtml(formatDate(o.acceptedAt)) + " · " + escapeHtml(carLabel(o.car)) + "</span>" +
+              '<span><span class="status ' + statusClass(o.status) + '">' + escapeHtml(o.status) + "</span> · " + escapeHtml(formatMoney(o.total)) + "</span>" +
+            "</button>"
+          ).join("") + "</div>"
+        : '<p class="muted">Нет заказ-нарядов</p>') +
+    "</div>",
+    true
+  );
+}
+
+function openInvoicePreviewModal(order) {
+  if (!order) return;
+  const orderWithPayments = Object.assign({}, order, { _payments: paymentsFor(order.id) });
+  const enterprise = order.enterprise || enterprisesList()[0] || "АвтоМастер Онлайн";
+  const html = buildInvoiceHtml(orderWithPayments, enterprise);
+  openModal(
+    "Счёт-фактура — " + order.number,
+    '<div class="toolbar" style="margin-bottom:10px">' +
+      '<button type="button" class="btn" data-action="modal-print-invoice" data-order-id="' + escapeHtml(order.id) + '">🖨 Печать / PDF</button>' +
+    "</div>" +
+    '<div class="invoice-preview">' + html + "</div>",
+    true
+  );
+}
+
+async function duplicateOrder(order) {
+  if (!order) return;
+  const today = calc.toIsoDate(new Date());
+  const copy = JSON.parse(JSON.stringify(order));
+  copy.id = newId("order");
+  copy.number = calc.nextOrderNumber(allOrders());
+  copy.status = "Новый";
+  copy.acceptedAt = today;
+  copy.closedAt = "";
+  copy.postedAt = "";
+  copy.createdAt = new Date().toISOString();
+  copy.updatedAt = new Date().toISOString();
+  refreshOrderMoney(copy);
+  await saveDoc("workOrders", copy.id, copy);
+  state.standaloneOrder = false;
+  state.orderDrawerAnimate = !state.selectedOrderId || state.page !== "orders";
+  state.page = "orders";
+  state.selectedOrderId = copy.id;
+  state.orderTab = "info";
+  state.vinHint = null;
+  clearOrderHash();
+  forceRender();
+  toast("Создана копия: " + copy.number);
+}
+
+async function deleteOrderWithConfirm(order) {
+  if (!order) return;
+  if (!window.confirm("Удалить заказ-наряд " + order.number + "?")) return;
+  const isDraft = state.draftOrder && state.draftOrder.id === order.id;
+  if (isDraft) {
+    state.draftOrder = null;
+  } else {
+    await removeDoc("workOrders", order.id);
+  }
+  if (state.selectedOrderId === order.id) {
+    state.selectedOrderId = null;
+    state.standaloneOrder = false;
+    state.vinHint = null;
+    clearOrderHash();
+  }
+  forceRender();
+  toast("Заказ-наряд удалён");
+}
+
+// === Sidebar Hover Flyout Submenus ===
+let flyoutEl = null;
+let flyoutActiveSection = null;
+let flyoutCloseTimer = null;
+
+function flyoutItemsFor(kind) {
+  if (kind === "service") {
+    const inWorkCount = allOrders().filter((o) => o.status === "В работе").length;
+    const calcCount = allOrders().filter((o) => o.status === "Калькуляция").length;
+    return {
+      title: "Сервис",
+      items: [
+        { action: "service-orders", label: "Заказ-наряды", badge: state.workOrders.length || "" },
+        { action: "service-appointments", label: "Запись на ремонт", badge: state.appointments.length || "" },
+        { action: "service-in-work", label: "Ремонт (в работе)", badge: inWorkCount || "" },
+        { action: "service-calculations", label: "Калькуляции", badge: calcCount || "" },
+        { action: "service-warranties", label: "Гарантии" },
+        { divider: true },
+        { action: "service-new-order", label: "+ Новый заказ-наряд", accent: true }
+      ]
+    };
+  }
+  if (kind === "warehouse") {
+    const inStockCount = state.partsCatalog.filter((p) => calc.num(p.stock) > 0).length;
+    const lowStockCount = state.partsCatalog.filter((p) => calc.num(p.stock) <= 1).length;
+    return {
+      title: "Склад",
+      items: [
+        { action: "warehouse-all", label: "Номенклатура (весь склад)", badge: state.partsCatalog.length || "" },
+        { action: "warehouse-in-stock", label: "В наличии", badge: inStockCount || "" },
+        { action: "warehouse-low-stock", label: "Заканчиваются / нет в наличии", badge: lowStockCount || "" },
+        { action: "warehouse-intake", label: "Оприходование / Приход" },
+        { divider: true },
+        { action: "warehouse-new-part", label: "+ Добавить позицию", accent: true }
+      ]
+    };
+  }
+  return null;
+}
+
+function ensureFlyoutEl() {
+  if (flyoutEl && document.body.contains(flyoutEl)) return flyoutEl;
+  flyoutEl = document.createElement("div");
+  flyoutEl.id = "sidebar-flyout";
+  flyoutEl.className = "sidebar-flyout";
+  flyoutEl.setAttribute("role", "menu");
+  flyoutEl.addEventListener("mouseenter", () => {
+    clearTimeout(flyoutCloseTimer);
+  });
+  flyoutEl.addEventListener("mouseleave", () => {
+    scheduleCloseSidebarFlyout();
+  });
+  flyoutEl.addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-flyout-action]");
+    if (!btn) return;
+    const action = btn.dataset.flyoutAction;
+    closeSidebarFlyout();
+    handleFlyoutAction(action);
+  });
+  document.body.appendChild(flyoutEl);
+  return flyoutEl;
+}
+
+function openSidebarFlyout(sectionEl) {
+  if (window.innerWidth <= 768) return;
+  clearTimeout(flyoutCloseTimer);
+  const kind = sectionEl.dataset.flyout;
+  const spec = flyoutItemsFor(kind);
+  if (!spec) return;
+  const el = ensureFlyoutEl();
+  el.innerHTML =
+    '<div class="flyout-title">' + escapeHtml(spec.title) + "</div>" +
+    spec.items.map((item) => {
+      if (item.divider) return '<div class="flyout-divider"></div>';
+      const cls = "flyout-item" + (item.accent ? " flyout-accent" : "");
+      const badge = item.badge !== undefined && item.badge !== "" ? '<span class="flyout-badge">' + escapeHtml(item.badge) + "</span>" : "";
+      return '<button type="button" class="' + cls + '" role="menuitem" data-flyout-action="' + escapeHtml(item.action) + '"><span>' + escapeHtml(item.label) + "</span>" + badge + "</button>";
+    }).join("");
+
+  if (flyoutActiveSection && flyoutActiveSection !== sectionEl) {
+    flyoutActiveSection.classList.remove("flyout-open");
+  }
+  flyoutActiveSection = sectionEl;
+  sectionEl.classList.add("flyout-open");
+
+  const sidebar = $("sidebar");
+  const sidebarRect = sidebar ? sidebar.getBoundingClientRect() : { right: 250 };
+  const secRect = sectionEl.getBoundingClientRect();
+  el.style.left = Math.round(sidebarRect.right + 6) + "px";
+  el.style.top = Math.round(Math.max(8, secRect.top)) + "px";
+  el.classList.add("open");
+
+  const menuRect = el.getBoundingClientRect();
+  if (menuRect.bottom > window.innerHeight - 8) {
+    el.style.top = Math.round(Math.max(8, window.innerHeight - menuRect.height - 8)) + "px";
+  }
+}
+
+function scheduleCloseSidebarFlyout() {
+  clearTimeout(flyoutCloseTimer);
+  flyoutCloseTimer = setTimeout(() => {
+    closeSidebarFlyout();
+  }, 180);
+}
+
+function closeSidebarFlyout() {
+  clearTimeout(flyoutCloseTimer);
+  const wasOpen = Boolean(flyoutEl && flyoutEl.classList.contains("open"));
+  if (flyoutEl) flyoutEl.classList.remove("open");
+  if (flyoutActiveSection) {
+    flyoutActiveSection.classList.remove("flyout-open");
+    flyoutActiveSection = null;
+  }
+  return wasOpen;
+}
+
+function handleFlyoutAction(action) {
+  if (action === "service-orders") {
+    state.filters.ordersStatus = "";
+    setPage("orders");
+  } else if (action === "service-appointments") {
+    setPage("appointments");
+  } else if (action === "service-in-work") {
+    state.filters.ordersStatus = "В работе";
+    setPage("orders");
+  } else if (action === "service-calculations") {
+    state.filters.ordersStatus = "Калькуляция";
+    setPage("orders");
+  } else if (action === "service-warranties") {
+    setPage("warranties");
+  } else if (action === "service-new-order") {
+    createNewOrder();
+  } else if (action === "warehouse-all") {
+    state.filters.partsStock = "";
+    state.filters.partsPage = 1;
+    setPage("parts");
+  } else if (action === "warehouse-in-stock") {
+    state.filters.partsStock = "in";
+    state.filters.partsPage = 1;
+    setPage("parts");
+  } else if (action === "warehouse-low-stock") {
+    state.filters.partsStock = "low";
+    state.filters.partsPage = 1;
+    setPage("parts");
+  } else if (action === "warehouse-intake") {
+    if (state.page !== "parts") setPage("parts");
+    openStockIntakeModal();
+  } else if (action === "warehouse-new-part") {
+    if (state.page !== "parts") setPage("parts");
+    openPartModal(null);
+  }
+}
+
+function initSidebarFlyout() {
+  document.querySelectorAll(".nav-section[data-flyout]").forEach((section) => {
+    section.addEventListener("mouseenter", () => openSidebarFlyout(section));
+    section.addEventListener("mouseleave", () => scheduleCloseSidebarFlyout());
+  });
+}
+
+// === Work Order Context Menu (Right-click + Three-dots button) ===
+let contextMenuEl = null;
+let contextMenuRowEl = null;
+
+function closeOrderContextMenu() {
+  const wasOpen = Boolean(contextMenuEl);
+  if (contextMenuEl) {
+    contextMenuEl.remove();
+    contextMenuEl = null;
+  }
+  if (contextMenuRowEl) {
+    contextMenuRowEl.classList.remove("row-context-open");
+    contextMenuRowEl = null;
+  }
+  return wasOpen;
+}
+
+function openOrderContextMenu(order, anchor, rowEl) {
+  closeOrderContextMenu();
+  if (!order) return;
+  refreshOrderMoney(order);
+  const posted = isOrderPosted(order);
+  const menu = document.createElement("div");
+  menu.id = "order-context-menu";
+  menu.className = "context-menu";
+  menu.setAttribute("role", "menu");
+  menu.dataset.orderId = order.id;
+
+  const items = [
+    { action: "ctx-edit", icon: "✏️", label: "Редактировать" },
+    { action: "ctx-open-tab", icon: "↗", label: "Открыть в новом окне" },
+    { action: "ctx-toggle-post", icon: posted ? "↩" : "✅", label: posted ? "Снять проведение" : "Провести" },
+    { action: "ctx-history", icon: "📜", label: "История" },
+    { action: "ctx-refund", icon: "↩", label: "Создать возврат" },
+    { action: "ctx-client", icon: "👤", label: "Клиент" },
+    { action: "ctx-appointment", icon: "📅", label: "Запись" },
+    { action: "ctx-invoice", icon: "🧾", label: "Счёт-фактура" },
+    { action: "ctx-payment", icon: "💳", label: "Принять оплату" },
+    { action: "ctx-duplicate", icon: "📋", label: "Дублировать" },
+    { divider: true },
+    { action: "ctx-delete", icon: "🗑", label: "Удалить", danger: true }
+  ];
+
+  menu.innerHTML =
+    '<div class="context-menu-head"><strong>' + escapeHtml(order.number) + "</strong><span>" + escapeHtml(order.clientName || "Без клиента") + "</span></div>" +
+    items.map((item) => {
+      if (item.divider) return '<div class="context-menu-divider"></div>';
+      const cls = "context-menu-item" + (item.danger ? " danger" : "");
+      return '<button type="button" class="' + cls + '" role="menuitem" data-ctx-action="' + escapeHtml(item.action) + '"><span>' + item.icon + "</span><span>" + escapeHtml(item.label) + "</span></button>";
+    }).join("");
+
+  menu.addEventListener("click", async (event) => {
+    event.stopPropagation();
+    const btn = event.target.closest("[data-ctx-action]");
+    if (!btn) return;
+    const action = btn.dataset.ctxAction;
+    const oid = menu.dataset.orderId;
+    closeOrderContextMenu();
+    try {
+      await handleOrderContextAction(action, oid);
+    } catch (error) {
+      toast(error && error.message ? error.message : "Ошибка действия", "bad");
+    }
+  });
+
+  document.body.appendChild(menu);
+  contextMenuEl = menu;
+  if (rowEl) {
+    contextMenuRowEl = rowEl;
+    rowEl.classList.add("row-context-open");
+  }
+
+  const rect = menu.getBoundingClientRect();
+  const pad = 8;
+  let left = anchor.x;
+  let top = anchor.y;
+  if (anchor.alignRight) {
+    left = anchor.x - rect.width;
+  }
+  if (left + rect.width > window.innerWidth - pad) {
+    left = window.innerWidth - rect.width - pad;
+  }
+  if (left < pad) left = pad;
+  if (top + rect.height > window.innerHeight - pad) {
+    top = anchor.flipY != null ? anchor.flipY - rect.height : window.innerHeight - rect.height - pad;
+  }
+  if (top < pad) top = pad;
+  menu.style.left = Math.round(left) + "px";
+  menu.style.top = Math.round(top) + "px";
+}
+
+async function handleOrderContextAction(action, orderId) {
+  const order = orderById(orderId);
+  if (!order) return;
+  if (action === "ctx-edit") {
+    state.standaloneOrder = false;
+    state.orderDrawerAnimate = !state.selectedOrderId || state.page !== "orders";
+    state.page = "orders";
+    state.selectedOrderId = order.id;
+    state.orderTab = "info";
+    state.vinHint = null;
+    clearOrderHash();
+    forceRender();
+  } else if (action === "ctx-open-tab") {
+    const isDraft = state.draftOrder && state.draftOrder.id === order.id;
+    if (isDraft) {
+      toast("Сначала сохраните черновик заказ-наряда", "bad");
+      return;
+    }
+    window.open("#order/" + encodeURIComponent(order.id), "_blank", "noopener");
+  } else if (action === "ctx-toggle-post") {
+    await toggleOrderPosted(order);
+  } else if (action === "ctx-history") {
+    openOrderHistoryModal(order);
+  } else if (action === "ctx-refund") {
+    openRefundModal(order);
+  } else if (action === "ctx-client") {
+    const client = (order.clientId && clientById(order.clientId)) ||
+      (order.clientName ? state.clients.find((c) => c.name === order.clientName) : null);
+    if (!client) {
+      toast("К этому заказ-наряду не привязан клиент", "bad");
+      return;
+    }
+    openClientCardModal(client);
+  } else if (action === "ctx-appointment") {
+    const today = calc.toIsoDate(new Date());
+    const posts = state.appSettings.posts || DEFAULT_POSTS;
+    const defaultPostId = (posts[0] && posts[0].id) || "post-1";
+    const car = order.car || {};
+    state.filters.calendarDate = today;
+    setPage("appointments");
+    openAppointmentModal(today, "10:00", defaultPostId, {
+      clientId: order.clientId || "",
+      clientName: order.clientName || "",
+      phone: order.clientPhone || "",
+      carMake: car.make || "",
+      carModel: car.model || "",
+      carPlate: car.plate || "",
+      carTransmission: car.transmission || "",
+      master: order.responsible || "",
+      comment: "По заказ-наряду " + order.number
+    });
+  } else if (action === "ctx-invoice") {
+    openInvoicePreviewModal(order);
+  } else if (action === "ctx-payment") {
+    refreshOrderMoney(order);
+    openPaymentModal(order, order.balance > 0 ? calc.money(order.balance) : null);
+  } else if (action === "ctx-duplicate") {
+    await duplicateOrder(order);
+  } else if (action === "ctx-delete") {
+    await deleteOrderWithConfirm(order);
+  }
+}
+
 function bindRoot() {
   initComboboxGlobals();
   const root = $("page-root");
 
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
+    if (closeOrderContextMenu()) return;
+    if (closeSidebarFlyout()) return;
     if (document.querySelector(".cb-dropdown")) return;
     if (document.querySelector(".modal-root")) return;
     if (state.page === "orders" && state.selectedOrderId) {
@@ -1705,23 +2317,60 @@ function bindRoot() {
     }
   });
 
+  root.addEventListener("contextmenu", (event) => {
+    const row = event.target.closest("tr[data-order-row]");
+    if (!row) return;
+    event.preventDefault();
+    const order = orderById(row.dataset.id);
+    if (order) {
+      openOrderContextMenu(order, { x: event.clientX, y: event.clientY }, row);
+    }
+  });
+
+  const scrollerEl = root.closest(".content");
+  if (scrollerEl) {
+    scrollerEl.addEventListener("scroll", () => closeOrderContextMenu(), { passive: true });
+  }
+  window.addEventListener("scroll", () => closeOrderContextMenu(), { passive: true });
+  window.addEventListener("resize", () => {
+    closeOrderContextMenu();
+    closeSidebarFlyout();
+  });
+
   root.addEventListener("click", async (event) => {
+    const rowMenuBtn = event.target.closest('[data-action="order-row-menu"]');
+    if (rowMenuBtn) {
+      event.stopPropagation();
+      const order = orderById(rowMenuBtn.dataset.id);
+      if (order) {
+        const rect = rowMenuBtn.getBoundingClientRect();
+        const row = rowMenuBtn.closest("tr[data-order-row]");
+        openOrderContextMenu(order, { x: rect.right, y: rect.bottom + 4, alignRight: true, flipY: rect.top - 4 }, row);
+      }
+      return;
+    }
     if (event.target.closest("[data-no-row-open]")) return;
     const btn = event.target.closest("[data-action]");
     if (!btn) return;
     const action = btn.dataset.action;
     try {
       if (action === "new-order") {
-        const order = emptyOrder();
-        state.draftOrder = order;
-        state.standaloneOrder = false;
-        state.orderDrawerAnimate = !state.selectedOrderId || state.page !== "orders";
-        state.selectedOrderId = order.id;
-        state.orderTab = "info";
-        state.vinHint = null;
-        state.page = "orders";
-        clearOrderHash();
+        createNewOrder();
+      } else if (action === "quick-order-status") {
+        state.filters.ordersStatus = btn.dataset.status || "";
         forceRender();
+      } else if (action === "parts-stock-filter") {
+        state.filters.partsStock = btn.dataset.stock || "";
+        state.filters.partsPage = 1;
+        forceRender();
+      } else if (action === "stock-intake") {
+        openStockIntakeModal();
+      } else if (action === "print-invoice") {
+        const order = orderById(state.selectedOrderId);
+        if (order) {
+          collectOrderFromDom(order);
+          openInvoicePreviewModal(order);
+        }
       } else if (action === "open-order") {
         state.standaloneOrder = false;
         state.orderDrawerAnimate = !state.selectedOrderId || state.page !== "orders";
@@ -1839,30 +2488,7 @@ function bindRoot() {
         bindModalComboboxes(modal);
       } else if (action === "new-part" || action === "edit-part") {
         const part = state.partsCatalog.find((item) => item.id === btn.dataset.id) || {};
-        const units = Array.from(new Set(PART_UNITS.concat(part.unit ? [part.unit] : [])));
-        const modal = openModal(
-          part.id ? "Редактировать позицию" : "Новая позиция номенклатуры",
-          '<div class="grid-2">' +
-            field("Наименование", '<input id="p-name" value="' + escapeHtml(part.name || "") + '">') +
-            field("Группа", '<input id="p-group" placeholder="Выберите или введите" value="' + escapeHtml(part.group || "") + '">') +
-            field("Оригинальный номер", '<input id="p-orig" value="' + escapeHtml(part.originalNumber || "") + '">') +
-            field("Номер производителя", '<input id="p-man" value="' + escapeHtml(part.manufacturerNumber || "") + '">') +
-            field("Штрихкод", '<input id="p-bar" value="' + escapeHtml(part.barcode || "") + '">') +
-            field("Производитель", '<input id="p-maker" placeholder="ZF, Aisin, VAG…" value="' + escapeHtml(part.manufacturer || "") + '">') +
-            field("Ед. изм.", '<select id="p-unit">' + units.map((u) => "<option " + ((part.unit || "шт") === u ? "selected" : "") + ">" + escapeHtml(u) + "</option>").join("") + "</select>") +
-            field("Склад", '<input id="p-warehouse" value="' + escapeHtml(part.warehouse || "Основной") + '">') +
-            field("Закупка", '<input id="p-buy" type="number" step="any" value="' + escapeHtml(part.purchasePrice || 0) + '">') +
-            field("Продажа", '<input id="p-sale" type="number" step="any" value="' + escapeHtml(part.salePrice || 0) + '">') +
-            field("Остаток", '<input id="p-stock" type="number" step="any" value="' + escapeHtml(part.stock || 0) + '">') +
-            field("Мин. остаток", '<input id="p-min" type="number" step="any" value="' + escapeHtml(part.minStock || 0) + '">') +
-          "</div>" +
-          '<div class="toolbar" style="margin-top:12px">' +
-            '<button type="button" class="btn" data-action="save-part" data-id="' + escapeHtml(part.id || "") + '">Сохранить</button>' +
-            (part.id ? '<button type="button" class="btn btn-danger" data-action="delete-part" data-id="' + escapeHtml(part.id) + '">Удалить</button>' : "") +
-          "</div>",
-          true
-        );
-        bindModalComboboxes(modal);
+        openPartModal(part);
       } else if (action === "new-work" || action === "edit-work") {
         const item = state.worksCatalog.find((row) => row.id === btn.dataset.id) || {};
         const modal = openModal(
@@ -2062,6 +2688,9 @@ function bindRoot() {
   });
 
   document.body.addEventListener("click", async (event) => {
+    if (contextMenuEl && !contextMenuEl.contains(event.target) && !event.target.closest('[data-action="order-row-menu"]')) {
+      closeOrderContextMenu();
+    }
     const btn = event.target.closest("#modal-root [data-action]");
     if (!btn) return;
     const action = btn.dataset.action;
@@ -2175,13 +2804,14 @@ function bindRoot() {
         closeModal();
         toast("Сотрудник удалён");
       } else if (action === "save-payment") {
-        const order = orderById(state.selectedOrderId);
+        const order = orderById(btn.dataset.orderId || state.selectedOrderId);
+        if (!order) return;
         const amount = calc.num($("pay-amount").value);
         if (!amount || amount <= 0) {
           toast("Укажите сумму оплаты", "bad");
           return;
         }
-        await saveDoc("payments", newId("pay"), {
+        const payDoc = {
           workOrderId: order.id,
           workOrderNumber: order.number,
           clientName: order.clientName,
@@ -2191,9 +2821,96 @@ function bindRoot() {
           kind: "pko",
           method: $("pay-method").value,
           comment: ($("pay-comment") && $("pay-comment").value.trim()) || ("Оплата " + order.number)
-        });
+        };
+        await saveDoc("payments", newId("pay"), payDoc);
+        const isDraft = state.draftOrder && state.draftOrder.id === order.id;
+        if (!isDraft) {
+          const nextTotals = calc.orderTotals(order, paymentsFor(order.id).concat([payDoc]));
+          await saveDoc("workOrders", order.id, Object.assign({}, order, {
+            paid: nextTotals.paid,
+            balance: nextTotals.balance,
+            hasDebt: nextTotals.hasDebt,
+            updatedAt: new Date().toISOString()
+          }));
+        }
         closeModal();
         toast("Оплата добавлена");
+      } else if (action === "save-refund") {
+        const order = orderById(btn.dataset.orderId);
+        if (!order) return;
+        const amount = calc.num($("refund-amount").value);
+        if (!amount || amount <= 0) {
+          toast("Укажите сумму возврата", "bad");
+          return;
+        }
+        const refundDoc = {
+          workOrderId: order.id,
+          workOrderNumber: order.number,
+          clientName: order.clientName,
+          date: $("refund-date").value,
+          amount,
+          type: "expense",
+          kind: "rko",
+          method: $("refund-method").value,
+          comment: ($("refund-comment") && $("refund-comment").value.trim()) || ("Возврат по " + order.number)
+        };
+        await saveDoc("payments", newId("pay"), refundDoc);
+        const isDraft = state.draftOrder && state.draftOrder.id === order.id;
+        if (!isDraft) {
+          const nextTotals = calc.orderTotals(order, paymentsFor(order.id).concat([refundDoc]));
+          await saveDoc("workOrders", order.id, Object.assign({}, order, {
+            paid: nextTotals.paid,
+            balance: nextTotals.balance,
+            hasDebt: nextTotals.hasDebt,
+            updatedAt: new Date().toISOString()
+          }));
+        }
+        closeModal();
+        toast("Возврат оформлен");
+      } else if (action === "save-stock-intake") {
+        const partId = $("intake-part-id") && $("intake-part-id").value;
+        const qty = calc.num($("intake-qty") && $("intake-qty").value);
+        const part = state.partsCatalog.find((p) => p.id === partId);
+        if (!part) {
+          toast("Выберите позицию", "bad");
+          return;
+        }
+        if (!qty || qty <= 0) {
+          toast("Укажите количество больше 0", "bad");
+          return;
+        }
+        const buyRaw = $("intake-buy") && $("intake-buy").value.trim();
+        const nextBuy = buyRaw !== "" ? calc.num(buyRaw) : calc.num(part.purchasePrice);
+        await saveDoc("partsCatalog", part.id, Object.assign({}, part, {
+          stock: calc.num(part.stock) + qty,
+          receipts: calc.num(part.receipts) + qty,
+          purchasePrice: nextBuy
+        }));
+        closeModal();
+        toast("Оприходовано +" + qty + " " + (part.unit || "шт") + ": " + part.name);
+      } else if (action === "intake-new-part") {
+        closeModal();
+        openPartModal(null);
+      } else if (action === "history-open-order") {
+        closeModal();
+        state.standaloneOrder = false;
+        state.orderDrawerAnimate = !state.selectedOrderId || state.page !== "orders";
+        state.page = "orders";
+        state.selectedOrderId = btn.dataset.id;
+        state.orderTab = "info";
+        state.vinHint = null;
+        clearOrderHash();
+        forceRender();
+      } else if (action === "modal-edit-client") {
+        state.quickClientForOrder = false;
+        const modal = openModal("Клиент", clientForm(clientById(btn.dataset.id)), true);
+        bindModalComboboxes(modal);
+      } else if (action === "modal-print-invoice") {
+        const order = orderById(btn.dataset.orderId);
+        if (order) {
+          const orderWithPayments = Object.assign({}, order, { _payments: paymentsFor(order.id) });
+          printInvoice(orderWithPayments, order.enterprise || enterprisesList()[0] || "АвтоМастер Онлайн");
+        }
       } else if (action === "save-appointment") {
         const carMake = ($("a-make") && $("a-make").value.trim()) || "";
         const carModel = ($("a-model") && $("a-model").value.trim()) || "";
@@ -2374,6 +3091,8 @@ export function stopShop() {
   stopDb();
   resetState();
   closeCombobox();
+  closeOrderContextMenu();
+  closeSidebarFlyout();
   const root = $("app-main");
   if (root) root.innerHTML = "";
   closeModal();
@@ -2388,5 +3107,6 @@ function bindNav() {
   });
   const toggle = $("menu-toggle");
   if (toggle) toggle.addEventListener("click", () => $("sidebar").classList.toggle("open"));
+  initSidebarFlyout();
   bindRoot();
 }
