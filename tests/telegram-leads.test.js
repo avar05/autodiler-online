@@ -463,3 +463,36 @@ describe("telegram webhook group vs private routing", () => {
     assert.match(sentMessages[1].body.text, /^✏️ Запись обновлена: 24\.12 в 14:30 \(Пост 1\)/);
   });
 });
+
+describe("parser: real-world master phrasing (synthetic data)", () => {
+  const { parseBookingMessage: parseRw } = require("../lib/telegram-leads/parser.js");
+  const unixMsk = (iso) => Math.floor(new Date(iso + "+03:00").getTime() / 1000);
+
+  it("parses 'во второй половине дня' as approximate 14:00 slot", () => {
+    const r = parseRw({
+      date: unixMsk("2026-12-22T14:45:00"),
+      text: "Завтра на диагностику в второй половине дня",
+      from: { first_name: "Мастер" },
+      reply_to_message: { text: "Infinity qx\nРемонт коробки\nТестовый\n+7 900 000-00-01" }
+    });
+    assert.equal(r.date, "2026-12-23");
+    assert.equal(r.time, "14:00");
+    assert.equal(r.carMake, "Infiniti");
+    assert.equal(r.phone, "+79000000001");
+  });
+
+  it("parses 'после обеда' and glued make+model like 'audiq3'", () => {
+    const r1 = parseRw({ date: unixMsk("2026-12-22T11:53:00"), text: "Приедет сегодня после обеда", from: { first_name: "М" } });
+    assert.equal(r1.date, "2026-12-22");
+    assert.equal(r1.time, "14:00");
+    const r2 = parseRw({
+      date: unixMsk("2026-12-18T18:23:00"),
+      text: "audiq3 который с тобой говорил, приедет в субботу к 11\n+7 900 000-00-02",
+      from: { first_name: "М" }
+    });
+    assert.equal(r2.date, "2026-12-19");
+    assert.equal(r2.time, "11:00");
+    assert.equal(r2.carMake, "Audi");
+    assert.equal(r2.carModel, "q3");
+  });
+});
