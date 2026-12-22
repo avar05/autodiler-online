@@ -6,7 +6,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test tests/phone-auth.test.js tests/handlers.test.js tests/calc.test.js tests/import-parse.test.js tests/auth-action.test.js tests/set-password.test.js tests/phone-password-login.test.js tests/car-catalog.test.js tests/print.test.js",
+    "test": "node --test tests/phone-auth.test.js tests/handlers.test.js tests/calc.test.js tests/import-parse.test.js tests/auth-action.test.js tests/set-password.test.js tests/phone-password-login.test.js tests/car-catalog.test.js tests/print.test.js tests/css.test.js tests/ui.test.js tests/telegram-leads.test.js",
     "lint": "node scripts/lint.js",
     "import:autodealer": "node scripts/import-autodealer.js"
   },

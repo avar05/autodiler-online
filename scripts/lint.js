@@ -36,6 +36,8 @@ const files = [
   "lib/phone-auth/firebase.js",
   "lib/phone-auth/sms.js",
   "lib/phone-auth/telegram.js",
+  "lib/telegram-leads/parser.js",
+  "lib/telegram-leads/store.js",
   "scripts/lint.js",
   "tests/phone-auth.test.js",
   "tests/handlers.test.js",
@@ -45,7 +47,8 @@ const files = [
   "tests/set-password.test.js",
   "tests/phone-password-login.test.js",
   "tests/car-catalog.test.js",
-  "tests/print.test.js"
+  "tests/print.test.js",
+  "tests/telegram-leads.test.js"
 ];
 
 let failed = false;
